@@ -23,6 +23,9 @@ DISCORD_URL = "https://discord.com/invite/songemoji"
 CREATORS = ["제작자 닉네임 1", "제작자 닉네임 2"]
 HIGH_STAFF = ["고위관리진 닉네임 1", "고위관리진 닉네임 2", "고위관리진 닉네임 3"]
 ALERT_WINDOW_DAYS = 3              # 달성 팝업을 보여주는 기간(일)
+# 관리진 비밀번호는 Streamlit 앱 설정의 Secrets에 ADMIN_PASSWORD로 넣는 걸 권장해요.
+# Secrets를 쓰기 어렵다면 아래 따옴표 안에 직접 적어도 돼요. (단, 공개 저장소에 올리면 누구나 볼 수 있어요)
+ADMIN_PASSWORD_FALLBACK = ""
 DB_PATH = Path(os.environ.get("SONGEMOJI_DB", "data/songemoji.db"))
 
 st.set_page_config(page_title="순인원 예측 이벤트", page_icon="🌸", layout="wide")
@@ -51,6 +54,12 @@ footer, #MainMenu {visibility:hidden;}
 .side li {background:#fff7fb; border-radius:14px; padding:8px 12px; margin-top:8px; word-break:break-all;}
 .tag {display:inline-block; background:#ffc2dd; border-radius:999px; padding:2px 14px; font-size:14px;}
 .evt h2 {font-size:30px; font-weight:400; margin:8px 0 2px; color:#5a2a44;}
+[data-testid="stWidgetLabel"], [data-testid="stWidgetLabel"] *, .stApp label, .stApp label * {color:#000 !important;}
+.flabel {color:#000 !important; font-size:18px; margin:8px 0 4px;}
+.stApp [data-baseweb="input"], .stApp [data-baseweb="base-input"], .stApp [data-baseweb="input"] > div {background:#fff !important;}
+.stApp [data-baseweb="input"] input, .stApp input, .stApp textarea {color:#000 !important; -webkit-text-fill-color:#000 !important; background:#fff !important;}
+.stApp input::placeholder, .stApp textarea::placeholder {color:#9a7a8a !important; -webkit-text-fill-color:#9a7a8a !important;}
+[data-baseweb="input"], [data-baseweb="base-input"] {background:#fff !important;}
 [data-testid="stForm"] {background:#fff; border:3px solid #ffd3e6; border-radius:28px; padding:28px; box-shadow:0 6px 0 #ffc2dd;}
 .stFormSubmitButton button, .stButton button {border-radius:18px; background:#ff7eb6; color:#fff; border:0; font-size:20px; padding:10px; box-shadow:0 5px 0 #e0559a;}
 .stFormSubmitButton button:disabled {background:#d9a8bf; box-shadow:0 5px 0 #b98aa3;}
@@ -168,9 +177,12 @@ def clear_milestones() -> None:
 # ───────────── 관리진 ─────────────
 def admin_password() -> str:
     try:
-        return str(st.secrets["ADMIN_PASSWORD"])
+        pw = str(st.secrets["ADMIN_PASSWORD"]).strip()
+        if pw:
+            return pw
     except Exception:
-        return os.environ.get("ADMIN_PASSWORD", "230524")
+        pass
+    return os.environ.get("ADMIN_PASSWORD", "").strip() or ADMIN_PASSWORD_FALLBACK.strip()
 
 
 def admin_panel() -> None:
@@ -208,6 +220,11 @@ def admin_panel() -> None:
 
 
 # ───────────── 화면 조각 ─────────────
+def field_label(text: str) -> None:
+    """입력칸 이름을 직접 그려서 어떤 테마에서도 검정색으로 보이게 해요."""
+    st.markdown(f'<div class="flabel" style="color:#000;">{html.escape(text)}</div>', unsafe_allow_html=True)
+
+
 @st.cache_resource
 def banner_style() -> str:
     return f"background-image:url(data:image/gif;base64,{BANNER_B64})"
@@ -257,8 +274,12 @@ with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로
                 f'<p class="sub">예측하는 날짜를 직접 적어주세요!</p></div>', unsafe_allow_html=True)
     open_now = ph == "open"
     with st.form("predict", clear_on_submit=True):
-        nick = st.text_input("🐣 닉네임", max_chars=16, placeholder="닉네임을 적어주세요", disabled=not open_now)
-        pred = st.text_input("📅 예측 날짜", max_chars=40, placeholder="예: 12월 25일", disabled=not open_now)
+        field_label("🐣 닉네임")
+        nick = st.text_input("닉네임", max_chars=16, placeholder="닉네임을 적어주세요",
+                             disabled=not open_now, label_visibility="collapsed")
+        field_label("📅 예측 날짜")
+        pred = st.text_input("예측 날짜", max_chars=40, placeholder="예: 12월 25일",
+                             disabled=not open_now, label_visibility="collapsed")
         submitted = st.form_submit_button("예측 제출하기 💌", use_container_width=True, disabled=not open_now)
     if not open_now:
         st.info("아직 이벤트 기간이 아니에요. 시작일에 만나요 💗" if ph == "before"
@@ -279,7 +300,7 @@ with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로
     with st.expander("🔒 관리진 전용"):
         pw = admin_password()
         if not pw:
-            st.warning("ADMIN_PASSWORD가 설정되지 않아 관리진 화면을 쓸 수 없어요.")
+            st.warning("관리진 비밀번호가 아직 설정되지 않았어요. 앱 설정의 Secrets에 ADMIN_PASSWORD = \"원하는비밀번호\"를 넣고 앱을 재시작해주세요.")
         elif not st.session_state.get("admin"):
             with st.form("login"):
                 typed = st.text_input("비밀번호", type="password")
@@ -301,4 +322,3 @@ with left:
 with right:
     st.markdown(side_card("제작자", CREATORS), unsafe_allow_html=True)
     st.markdown(side_card("고위관리진", HIGH_STAFF), unsafe_allow_html=True)
-

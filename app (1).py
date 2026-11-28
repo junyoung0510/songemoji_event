@@ -301,3 +301,4 @@ with left:
 with right:
     st.markdown(side_card("제작자", CREATORS), unsafe_allow_html=True)
     st.markdown(side_card("고위관리진", HIGH_STAFF), unsafe_allow_html=True)
+

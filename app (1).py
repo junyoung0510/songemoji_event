@@ -1,0 +1,303 @@
+"""송이모지 순인원 예측 이벤트 (Streamlit)"""
+import csv
+import hmac
+import html
+import io
+import json
+import os
+import re
+import sqlite3
+from contextlib import closing
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import streamlit as st
+
+from banner_data import BANNER_B64
+
+# ───────────── 설정 (여기만 고치면 돼요) ─────────────
+KST = timezone(timedelta(hours=9))
+EVENT_START = date(2026, 11, 23)   # 이벤트 시작일 (임시)
+EVENT_END = date(2026, 11, 30)     # 이벤트 종료일 (임시, 당일 23:59까지)
+DISCORD_URL = "https://discord.com/invite/songemoji"
+CREATORS = ["제작자 닉네임 1", "제작자 닉네임 2"]
+HIGH_STAFF = ["고위관리진 닉네임 1", "고위관리진 닉네임 2", "고위관리진 닉네임 3"]
+ALERT_WINDOW_DAYS = 3              # 달성 팝업을 보여주는 기간(일)
+DB_PATH = Path(os.environ.get("SONGEMOJI_DB", "data/songemoji.db"))
+
+st.set_page_config(page_title="순인원 예측 이벤트", page_icon="🌸", layout="wide")
+
+CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Jua&display=swap');
+.stApp, .stApp p, .stApp label, .stApp input, .stApp button, .stApp li,
+.stApp h1, .stApp h2, .stApp h3 {font-family:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif;}
+.stApp {background:radial-gradient(#ffe1ef 1.5px, transparent 1.5px) 0 0/28px 28px #fff7fb; color:#5a2a44; overflow-x:hidden;}
+header[data-testid="stHeader"] {background:transparent;}
+footer, #MainMenu {visibility:hidden;}
+.block-container {max-width:1180px; padding-top:0;}
+.hero {width:100vw; margin-left:calc(50% - 50vw); height:clamp(240px,40vw,560px);
+  border-radius:0 0 36px 36px; border-bottom:4px solid #fff; box-shadow:0 8px 0 #ffc2dd;
+  background-size:cover; background-position:center; background-repeat:no-repeat;}
+.titlecard {position:relative; width:min(92%,620px); margin:-44px auto 22px; text-align:center;
+  background:#fff; border:3px solid #ffd3e6; border-radius:24px; box-shadow:0 6px 0 #ffc2dd; padding:14px 12px;}
+.logo {display:inline-block; background:#ff7eb6; color:#fff; padding:6px 18px; border-radius:999px; box-shadow:0 4px 0 #ffc2dd;}
+.titlecard h1 {font-size:44px; font-weight:400; margin:12px 0 4px; color:#5a2a44;}
+.sub {color:#a0607f; margin:0;}
+.pill {display:inline-block; background:#ffc2dd; border-radius:999px; padding:5px 18px; margin-top:10px;}
+.side {background:#fff; border:3px solid #ffd3e6; border-radius:24px; box-shadow:0 6px 0 #ffc2dd; padding:16px; margin-bottom:18px;}
+.side h3 {font-size:20px; font-weight:400; margin:0 0 6px; color:#5a2a44;}
+.side ul {list-style:none; margin:8px 0 0; padding:0; max-height:420px; overflow-y:auto;}
+.side li {background:#fff7fb; border-radius:14px; padding:8px 12px; margin-top:8px; word-break:break-all;}
+.tag {display:inline-block; background:#ffc2dd; border-radius:999px; padding:2px 14px; font-size:14px;}
+.evt h2 {font-size:30px; font-weight:400; margin:8px 0 2px; color:#5a2a44;}
+[data-testid="stForm"] {background:#fff; border:3px solid #ffd3e6; border-radius:28px; padding:28px; box-shadow:0 6px 0 #ffc2dd;}
+.stFormSubmitButton button, .stButton button {border-radius:18px; background:#ff7eb6; color:#fff; border:0; font-size:20px; padding:10px; box-shadow:0 5px 0 #e0559a;}
+.stFormSubmitButton button:disabled {background:#d9a8bf; box-shadow:0 5px 0 #b98aa3;}
+.stLinkButton a {border-radius:22px; border:3px solid #ff7eb6; background:#fff; color:#5a2a44; font-size:20px; padding:12px;}
+</style>
+"""
+
+
+# ───────────── 시간 / 기간 ─────────────
+def today_kst() -> date:
+    return datetime.now(KST).date()
+
+
+def phase() -> str:
+    t = today_kst()
+    if t < EVENT_START:
+        return "before"
+    return "after" if t > EVENT_END else "open"
+
+
+# ───────────── 날짜 인식 ─────────────
+_FULL = re.compile(r"(\d{4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})")
+_KO = re.compile(r"(\d{1,2})\s*월\s*(\d{1,2})")
+_SHORT = re.compile(r"(\d{1,2})\s*[.\-/]\s*(\d{1,2})")
+
+
+def parse_date(text: str):
+    m = _FULL.search(text)
+    if m:
+        y, mo, d = map(int, m.groups())
+    else:
+        m = _KO.search(text) or _SHORT.search(text)
+        if not m:
+            return None
+        y, (mo, d) = None, map(int, m.groups())
+    return (y, mo, d) if 1 <= mo <= 12 and 1 <= d <= 31 else None
+
+
+def is_hit(pred_text: str, achieved: date) -> bool:
+    p = parse_date(pred_text)
+    return bool(p and p[1] == achieved.month and p[2] == achieved.day and (p[0] in (None, achieved.year)))
+
+
+# ───────────── 저장소 (SQLite) ─────────────
+def connect():
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(DB_PATH)
+    con.row_factory = sqlite3.Row
+    con.executescript(
+        """CREATE TABLE IF NOT EXISTS predictions(
+             id INTEGER PRIMARY KEY AUTOINCREMENT, nick TEXT NOT NULL, pred TEXT NOT NULL, created TEXT NOT NULL);
+           CREATE TABLE IF NOT EXISTS milestones(
+             level INTEGER PRIMARY KEY, achieved TEXT NOT NULL, winners TEXT NOT NULL, created TEXT NOT NULL);"""
+    )
+    return con
+
+
+def now_iso() -> str:
+    return datetime.now(KST).isoformat(timespec="seconds")
+
+
+def add_prediction(nick: str, pred: str) -> None:
+    with closing(connect()) as con:
+        con.execute("INSERT INTO predictions(nick,pred,created) VALUES (?,?,?)", (nick, pred, now_iso()))
+        con.commit()
+
+
+def all_predictions():
+    with closing(connect()) as con:
+        return [dict(r) for r in con.execute("SELECT nick,pred,created FROM predictions ORDER BY id DESC")]
+
+
+def participants():
+    seen, out = set(), []
+    for r in reversed(all_predictions()):
+        if r["nick"] not in seen:
+            seen.add(r["nick"])
+            out.append(r["nick"])
+    return out
+
+
+def latest_milestone():
+    with closing(connect()) as con:
+        r = con.execute("SELECT * FROM milestones ORDER BY level DESC LIMIT 1").fetchone()
+        return dict(r) if r else None
+
+
+def apply_count(current: int, achieved: date):
+    """100명 단위를 새로 넘겼으면 기록하고 달성한 단위 목록을 돌려줘요."""
+    top = current // 100 * 100
+    with closing(connect()) as con:
+        last = con.execute("SELECT COALESCE(MAX(level),0) FROM milestones").fetchone()[0]
+        if top < 100 or top <= last:
+            return []
+        levels = [top] if last == 0 else list(range(last + 100, top + 1, 100))
+        winners = []
+        for r in con.execute("SELECT nick,pred FROM predictions ORDER BY id"):
+            if is_hit(r["pred"], achieved) and r["nick"] not in winners:
+                winners.append(r["nick"])
+        for lv in levels:
+            con.execute(
+                "INSERT OR REPLACE INTO milestones VALUES (?,?,?,?)",
+                (lv, achieved.isoformat(), json.dumps(winners, ensure_ascii=False), now_iso()),
+            )
+        con.commit()
+    return levels
+
+
+def clear_milestones() -> None:
+    with closing(connect()) as con:
+        con.execute("DELETE FROM milestones")
+        con.commit()
+
+
+# ───────────── 관리진 ─────────────
+def admin_password() -> str:
+    try:
+        return str(st.secrets["ADMIN_PASSWORD"])
+    except Exception:
+        return os.environ.get("ADMIN_PASSWORD", "")
+
+
+def admin_panel() -> None:
+    st.markdown("#### 📈 순인원 반영 (봇 제외)")
+    with st.form("count"):
+        cur = st.number_input("현재 순인원", min_value=0, step=1)
+        ach = st.date_input("달성 날짜", value=today_kst())
+        if st.form_submit_button("반영하기", use_container_width=True):
+            levels = apply_count(int(cur), ach)
+            if levels:
+                st.session_state.pop("seen", None)  # 팝업 다시 띄우기
+                st.rerun()
+            else:
+                st.info("새로 달성한 100명 단위가 없어요.")
+    st.markdown("#### 📋 전체 예측 기록")
+    rows = all_predictions()
+    st.caption(f"총 {len(rows)}건")
+    st.dataframe(
+        [{"닉네임": r["nick"], "예측 날짜": r["pred"], "제출 시각": r["created"]} for r in rows],
+        use_container_width=True, hide_index=True,
+    )
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["닉네임", "예측 날짜", "제출 시각"])
+    w.writerows([[r["nick"], r["pred"], r["created"]] for r in rows])
+    st.download_button("CSV로 내려받기", buf.getvalue().encode("utf-8-sig"), "predictions.csv", "text/csv")
+    c1, c2 = st.columns(2)
+    if c1.button("달성 기록 초기화"):
+        clear_milestones()
+        st.session_state.pop("seen", None)
+        st.rerun()
+    if c2.button("로그아웃"):
+        st.session_state.admin = False
+        st.rerun()
+
+
+# ───────────── 화면 조각 ─────────────
+@st.cache_resource
+def banner_style() -> str:
+    return f"background-image:url(data:image/gif;base64,{BANNER_B64})"
+
+
+def side_card(title: str, names, empty: str = "") -> str:
+    items = "".join(f"<li>{html.escape(n)}</li>" for n in names) or f"<li>{html.escape(empty)}</li>"
+    return f'<div class="side"><h3>{html.escape(title)}</h3>{items and "<ul>" + items + "</ul>"}</div>'
+
+
+@st.dialog("🎉 순인원 달성!")
+def show_alert(ms: dict) -> None:
+    st.subheader(f"순인원 {ms['level']:,}명 달성!")
+    winners = json.loads(ms["winners"])
+    if winners:
+        st.success(f"**{', '.join(winners)}** 님이 {ms['achieved']} 날짜를 정확하게 맞혔어요! 축하해요 💗")
+    else:
+        st.info("이번에는 날짜를 정확히 맞힌 분이 없어요 🥺 다음 100명 단위도 도전해주세요!")
+    if st.button("확인"):
+        st.rerun()
+
+
+# ───────────── 페이지 ─────────────
+st.markdown(CSS, unsafe_allow_html=True)
+st.markdown(f'<div class="hero" style="{banner_style()}"></div>', unsafe_allow_html=True)
+
+ph = phase()
+period = f"이벤트 기간  {EVENT_START:%Y.%m.%d} ~ {EVENT_END:%Y.%m.%d}"
+st.markdown(
+    f'<div class="titlecard"><span class="logo">🌸 송이모지 🌸</span><h1>순인원 예측 이벤트</h1>'
+    f'<p class="sub">날짜를 적고 예측에 참여해보세요 ♡</p><span class="pill">{period}</span></div>',
+    unsafe_allow_html=True,
+)
+
+ms = latest_milestone()
+if ms and st.session_state.get("seen") != ms["level"]:
+    st.session_state["seen"] = ms["level"]
+    if datetime.fromisoformat(ms["created"]) > datetime.now(KST) - timedelta(days=ALERT_WINDOW_DAYS):
+        st.balloons()
+        show_alert(ms)
+
+left, mid, right = st.columns([1, 2.6, 1], gap="large")
+
+with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로 반영돼요
+    status = {"open": "🔥 진행 중", "before": "⏳ 시작 전", "after": "🔒 종료"}[ph]
+    st.markdown(f'<div class="evt"><span class="tag">{status}</span><h2>예측 참여하기</h2>'
+                f'<p class="sub">예측하는 날짜를 직접 적어주세요!</p></div>', unsafe_allow_html=True)
+    open_now = ph == "open"
+    with st.form("predict", clear_on_submit=True):
+        nick = st.text_input("🐣 닉네임", max_chars=16, placeholder="닉네임을 적어주세요", disabled=not open_now)
+        pred = st.text_input("📅 예측 날짜", max_chars=40, placeholder="예: 12월 25일", disabled=not open_now)
+        submitted = st.form_submit_button("예측 제출하기 💌", use_container_width=True, disabled=not open_now)
+    if not open_now:
+        st.info("아직 이벤트 기간이 아니에요. 시작일에 만나요 💗" if ph == "before"
+                else "이벤트가 종료됐어요. 참여해주셔서 감사합니다 💗")
+    if submitted:
+        nick, pred = nick.strip(), pred.strip()
+        if phase() != "open":  # 제출 시점에 서버에서 한 번 더 확인
+            st.error("이벤트 기간이 아니에요.")
+        elif not nick or not pred:
+            st.warning("닉네임과 예측 날짜를 적어주세요 🥺")
+        elif not parse_date(pred):
+            st.warning("날짜를 인식하지 못했어요. 예: 12월 25일, 2026.12.25 🥺")
+        else:
+            add_prediction(nick, pred)
+            st.success(f"🎉 {pred} 예측이 접수됐어요!")
+    st.link_button("💬 송이모지 디스코드 서버 놀러가기", DISCORD_URL, use_container_width=True)
+
+    with st.expander("🔒 관리진 전용"):
+        pw = admin_password()
+        if not pw:
+            st.warning("ADMIN_PASSWORD가 설정되지 않아 관리진 화면을 쓸 수 없어요.")
+        elif not st.session_state.get("admin"):
+            with st.form("login"):
+                typed = st.text_input("비밀번호", type="password")
+                if st.form_submit_button("확인"):
+                    if hmac.compare_digest(typed.encode(), pw.encode()):
+                        st.session_state.admin = True
+                        st.rerun()
+                    else:
+                        st.error("비밀번호가 달라요 🥺")
+        else:
+            admin_panel()
+
+with left:
+    names = participants()
+    st.markdown(side_card("참여한 애송이분들", names, "아직 참여자가 없어요"), unsafe_allow_html=True)
+    if names:
+        st.caption(f"총 {len(names)}명")
+
+with right:
+    st.markdown(side_card("제작자", CREATORS), unsafe_allow_html=True)
+    st.markdown(side_card("고위관리진", HIGH_STAFF), unsafe_allow_html=True)

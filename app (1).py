@@ -33,8 +33,11 @@ st.set_page_config(page_title="순인원 예측 이벤트", page_icon="🌸", la
 CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Jua&display=swap');
-.stApp, .stApp p, .stApp label, .stApp input, .stApp button, .stApp li,
-.stApp h1, .stApp h2, .stApp h3 {font-family:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif;}
+html, body, .stApp, [data-testid="stDialog"], div[role="dialog"] {font-family:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif !important;}
+.stApp *:not([data-testid="stIconMaterial"]):not([data-testid="stExpanderToggleIcon"]),
+[data-testid="stDialog"] *:not([data-testid="stIconMaterial"]),
+input::placeholder, textarea::placeholder {font-family:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif !important;}
+.stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp strong, .stApp b {font-weight:400 !important;}
 .stApp {background:radial-gradient(#ffe1ef 1.5px, transparent 1.5px) 0 0/28px 28px #fff7fb; color:#5a2a44; overflow-x:hidden;}
 header[data-testid="stHeader"] {background:transparent;}
 footer, #MainMenu {visibility:hidden;}

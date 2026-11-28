@@ -170,7 +170,7 @@ def admin_password() -> str:
     try:
         return str(st.secrets["ADMIN_PASSWORD"])
     except Exception:
-        return os.environ.get("ADMIN_PASSWORD", "")
+        return os.environ.get("ADMIN_PASSWORD", "230524")
 
 
 def admin_panel() -> None:

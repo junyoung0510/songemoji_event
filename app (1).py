@@ -20,8 +20,6 @@ KST = timezone(timedelta(hours=9))
 EVENT_START = date(2026, 11, 23)   # 이벤트 시작일 (임시)
 EVENT_END = date(2026, 11, 30)     # 이벤트 종료일 (임시, 당일 23:59까지)
 DISCORD_URL = "https://discord.com/invite/songemoji"
-CREATORS = ["제작자 닉네임 1", "제작자 닉네임 2"]
-HIGH_STAFF = ["고위관리진 닉네임 1", "고위관리진 닉네임 2", "고위관리진 닉네임 3"]
 ALERT_WINDOW_DAYS = 3              # 달성 팝업을 보여주는 기간(일)
 # 관리진 비밀번호는 Streamlit 앱 설정의 Secrets에 ADMIN_PASSWORD로 넣는 걸 권장해요.
 # Secrets를 쓰기 어렵다면 아래 따옴표 안에 직접 적어도 돼요. (단, 공개 저장소에 올리면 누구나 볼 수 있어요)
@@ -269,7 +267,7 @@ if ms and st.session_state.get("seen") != ms["level"]:
         st.balloons()
         show_alert(ms)
 
-left, mid, right = st.columns([1, 2.6, 1], gap="large")
+left, mid = st.columns([1, 3], gap="large")
 
 with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로 반영돼요
     status = {"open": "🔥 진행 중", "before": "⏳ 시작 전", "after": "🔒 종료"}[ph]
@@ -321,7 +319,3 @@ with left:
     st.markdown(side_card("참여한 애송이분들", names, "아직 참여자가 없어요"), unsafe_allow_html=True)
     if names:
         st.caption(f"총 {len(names)}명")
-
-with right:
-    st.markdown(side_card("제작자", CREATORS), unsafe_allow_html=True)
-    st.markdown(side_card("고위관리진", HIGH_STAFF), unsafe_allow_html=True)

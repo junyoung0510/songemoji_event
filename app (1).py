@@ -97,26 +97,44 @@ html, body {margin:0; background:transparent;}
 <button id="b" title="Duggy - 그 때 그 날들">🎵 BGM 켜기</button>
 <div id="yt"></div>
 <script>
-var ID = "__ID__", VOL = __VOL__, player = null, ready = false, want = false, on = false;
+var ID = "__ID__", VOL = __VOL__, player = null, ready = false, gestured = false, mode = "off";
 var btn = document.getElementById("b");
-function setBtn(){ btn.textContent = on ? "⏸ BGM 끄기" : "🎵 BGM 켜기"; }
+function label(){
+  btn.textContent = mode === "muted" ? "🔇 소리 켜기" : (mode === "on" ? "⏸ BGM 끄기" : "🎵 BGM 켜기");
+}
+function unmute(){   // 소리 켜기 (브라우저는 사용자가 한 번 누른 뒤에만 소리를 허용해요)
+  if(!ready || mode !== "muted") return;
+  player.unMute(); player.setVolume(VOL); player.playVideo(); mode = "on"; label();
+}
 window.onYouTubeIframeAPIReady = function(){
   player = new YT.Player("yt", {
     height: "1", width: "1", videoId: ID,
     playerVars: {loop: 1, playlist: ID, controls: 0, playsinline: 1, rel: 0},
     events: {
-      onReady: function(){ ready = true; player.setVolume(VOL); if(want) player.playVideo(); },
+      onReady: function(){
+        ready = true; player.setVolume(VOL);
+        if(gestured){ player.unMute(); mode = "on"; }
+        else { player.mute(); mode = "muted"; }   // 입장하면 일단 소리 없이 자동 재생
+        label(); player.playVideo();
+      },
       onStateChange: function(e){
         if(e.data === 0){ player.seekTo(0); player.playVideo(); }   // 끝나면 처음부터 반복
-        else if(e.data === 1 || e.data === 3){ on = true; setBtn(); }
-        else if(e.data === 2){ on = false; setBtn(); }
       }
     }
   });
 };
 btn.addEventListener("click", function(){
-  if(!ready){ want = !want; on = want; setBtn(); return; }
-  if(on){ player.pauseVideo(); } else { player.setVolume(VOL); player.playVideo(); }
+  gestured = true;
+  if(!ready) return;
+  if(mode === "muted"){ unmute(); }
+  else if(mode === "on"){ player.pauseVideo(); mode = "off"; label(); }
+  else { player.unMute(); player.setVolume(VOL); player.playVideo(); mode = "on"; label(); }
+});
+// 페이지 아무 곳이나 처음 누르면(또는 키를 누르면) 소리가 켜져요
+function firstGesture(){ gestured = true; unmute(); }
+["pointerdown", "keydown", "touchstart"].forEach(function(t){
+  document.addEventListener(t, firstGesture, true);
+  try{ window.parent.document.addEventListener(t, firstGesture, true); }catch(err){}
 });
 var sc = document.createElement("script"); sc.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(sc);
 </script>
@@ -179,10 +197,12 @@ footer, #MainMenu {visibility:hidden;}
 .stFormSubmitButton button:disabled {background:#d9a8bf; box-shadow:0 5px 0 #b98aa3;}
 @media (max-width:640px) {
   .titlecard {width:100%;}
-  [data-testid="stHorizontalBlock"] {flex-direction:column !important;}
-  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(1), [data-testid="stHorizontalBlock"] > [data-testid="column"]:nth-child(1) {order:2;}
-  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(3), [data-testid="stHorizontalBlock"] > [data-testid="column"]:nth-child(3) {display:none;}
+  [data-testid="stHorizontalBlock"]:has(> *:nth-child(3)) {flex-direction:column !important;}
+  [data-testid="stHorizontalBlock"]:has(> *:nth-child(3)) > *:nth-child(1) {order:2;}
+  [data-testid="stHorizontalBlock"]:has(> *:nth-child(3)) > *:nth-child(3) {display:none;}
 }
+[data-testid="stForm"] [data-testid="stHorizontalBlock"] {flex-wrap:nowrap !important; align-items:center;}
+[data-testid="stForm"] [data-testid="stColumn"], [data-testid="stForm"] [data-testid="column"] {min-width:0 !important;}
 .stElementContainer:has(iframe[height="56"]) {position:fixed; right:16px; bottom:16px; z-index:1000; width:190px !important;}
 .stLinkButton {margin-top:18px;}
 .stElementContainer:has(iframe[height="0"]), .stElementContainer:has([data-testid="stAudio"]) {position:absolute; width:1px; height:1px; overflow:hidden; opacity:0; pointer-events:none; margin:0;}
@@ -238,22 +258,32 @@ def connect():
            CREATE TABLE IF NOT EXISTS milestones(
              level INTEGER PRIMARY KEY, achieved TEXT NOT NULL, winners TEXT NOT NULL, created TEXT NOT NULL);"""
     )
+    for ddl in ("ALTER TABLE predictions ADD COLUMN ampm TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE milestones ADD COLUMN ampm TEXT NOT NULL DEFAULT ''"):
+        try:
+            con.execute(ddl)
+        except sqlite3.OperationalError:  # 이미 있으면 통과
+            pass
     return con
+
+
+def when_label(pred: str, ampm: str = "") -> str:
+    return f"{pred} {ampm}".strip()
 
 
 def now_iso() -> str:
     return datetime.now(KST).isoformat(timespec="seconds")
 
 
-def add_prediction(nick: str, pred: str) -> None:
+def add_prediction(nick: str, pred: str, ampm: str) -> None:
     with closing(connect()) as con:
-        con.execute("INSERT INTO predictions(nick,pred,created) VALUES (?,?,?)", (nick, pred, now_iso()))
+        con.execute("INSERT INTO predictions(nick,pred,ampm,created) VALUES (?,?,?,?)", (nick, pred, ampm, now_iso()))
         con.commit()
 
 
 def all_predictions():
     with closing(connect()) as con:
-        return [dict(r) for r in con.execute("SELECT nick,pred,created FROM predictions ORDER BY id DESC")]
+        return [dict(r) for r in con.execute("SELECT nick,pred,ampm,created FROM predictions ORDER BY id DESC")]
 
 
 def participants():
@@ -271,7 +301,7 @@ def latest_milestone():
         return dict(r) if r else None
 
 
-def apply_count(current: int, achieved: date):
+def apply_count(current: int, achieved: date, ampm: str):
     """100명 단위를 새로 넘겼으면 기록하고 달성한 단위 목록을 돌려줘요."""
     top = current // 100 * 100
     with closing(connect()) as con:
@@ -280,13 +310,14 @@ def apply_count(current: int, achieved: date):
             return []
         levels = [top] if last == 0 else list(range(last + 100, top + 1, 100))
         winners = []
-        for r in con.execute("SELECT nick,pred FROM predictions ORDER BY id"):
-            if is_hit(r["pred"], achieved) and r["nick"] not in winners:
+        for r in con.execute("SELECT nick,pred,ampm FROM predictions ORDER BY id"):
+            # 날짜가 같고, 오전/오후까지 같아야 정답 (예전 기록처럼 오전/오후가 없으면 날짜만 봐요)
+            if is_hit(r["pred"], achieved) and (not r["ampm"] or r["ampm"] == ampm) and r["nick"] not in winners:
                 winners.append(r["nick"])
         for lv in levels:
             con.execute(
-                "INSERT OR REPLACE INTO milestones VALUES (?,?,?,?)",
-                (lv, achieved.isoformat(), json.dumps(winners, ensure_ascii=False), now_iso()),
+                "INSERT OR REPLACE INTO milestones(level,achieved,winners,created,ampm) VALUES (?,?,?,?,?)",
+                (lv, achieved.isoformat(), json.dumps(winners, ensure_ascii=False), now_iso(), ampm),
             )
         con.commit()
     return levels
@@ -314,8 +345,9 @@ def admin_panel() -> None:
     with st.form("count"):
         cur = st.number_input("현재 순인원", min_value=0, step=1)
         ach = st.date_input("달성 날짜", value=today_kst())
+        ach_ampm = st.radio("달성 시간대", ["오전", "오후"], horizontal=True)
         if st.form_submit_button("반영하기", use_container_width=True):
-            levels = apply_count(int(cur), ach)
+            levels = apply_count(int(cur), ach, ach_ampm)
             if levels:
                 st.session_state.pop("seen", None)  # 팝업 다시 띄우기
                 st.rerun()
@@ -325,13 +357,13 @@ def admin_panel() -> None:
     rows = all_predictions()
     st.caption(f"총 {len(rows)}건")
     st.dataframe(
-        [{"닉네임": r["nick"], "예측 날짜": r["pred"], "제출 시각": r["created"]} for r in rows],
+        [{"닉네임": r["nick"], "예측 날짜": when_label(r["pred"], r["ampm"]), "제출 시각": r["created"]} for r in rows],
         use_container_width=True, hide_index=True,
     )
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["닉네임", "예측 날짜", "제출 시각"])
-    w.writerows([[r["nick"], r["pred"], r["created"]] for r in rows])
+    w.writerows([[r["nick"], when_label(r["pred"], r["ampm"]), r["created"]] for r in rows])
     st.download_button("CSV로 내려받기", buf.getvalue().encode("utf-8-sig"), "predictions.csv", "text/csv")
     if st.button("달성 기록 초기화"):
         clear_milestones()
@@ -364,7 +396,7 @@ def show_alert(ms: dict) -> None:
     st.subheader(f"순인원 {ms['level']:,}명 달성!")
     winners = json.loads(ms["winners"])
     if winners:
-        st.success(f"**{', '.join(winners)}** 님이 {ms['achieved']} 날짜를 정확하게 맞혔어요! 축하해요 💗")
+        st.success(f"**{', '.join(winners)}** 님이 {when_label(ms['achieved'], ms.get('ampm') or '')} 예측을 정확하게 맞혔어요! 축하해요 💗")
     else:
         st.info("이번에는 날짜를 정확히 맞힌 분이 없어요 🥺 다음 100명 단위도 도전해주세요!")
     if st.button("확인"):
@@ -405,8 +437,13 @@ with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로
         nick = st.text_input("닉네임", max_chars=16, placeholder="닉네임을 적어주세요",
                              disabled=not open_now, label_visibility="collapsed")
         field_label("📅 예측 날짜")
-        pred = st.text_input("예측 날짜", max_chars=40, placeholder="예: 12월 25일",
-                             disabled=not open_now, label_visibility="collapsed")
+        c_date, c_ampm = st.columns([2.2, 1.3])
+        with c_date:
+            pred = st.text_input("예측 날짜", max_chars=40, placeholder="예: 12월 25일",
+                                 disabled=not open_now, label_visibility="collapsed")
+        with c_ampm:
+            ampm = st.radio("오전/오후", ["오전", "오후"], horizontal=True,
+                            disabled=not open_now, label_visibility="collapsed")
         submitted = st.form_submit_button("예측 제출하기 💌", use_container_width=True, disabled=not open_now)
         msg = st.empty()  # 안내 메시지가 카드 안, 버튼 아래에 나와요
     if not open_now:
@@ -422,8 +459,8 @@ with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로
         elif not parse_date(pred):
             msg.warning("날짜를 인식하지 못했어요. 예: 12월 25일, 2026.12.25 🥺")
         else:
-            add_prediction(nick, pred)
-            msg.success(f"🎉 {pred} 예측이 접수됐어요!")
+            add_prediction(nick, pred, ampm)
+            msg.success(f"🎉 {when_label(pred, ampm)} 예측이 접수됐어요!")
             saved = True
     if saved:
         play_chime()

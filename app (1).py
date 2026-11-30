@@ -1,12 +1,16 @@
 """송이모지 순인원 예측 이벤트 (Streamlit)"""
+import base64
 import csv
 import hmac
 import html
 import io
 import json
+import math
 import os
 import re
 import sqlite3
+import struct
+import wave
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -29,52 +33,68 @@ DB_PATH = Path(os.environ.get("SONGEMOJI_DB", "data/songemoji.db"))
 
 st.set_page_config(page_title="순인원 예측 이벤트", page_icon="🌸", layout="wide")
 
-# 효과음: 파일 없이 브라우저에서 직접 소리를 만들어요. (버튼 클릭 = 뿅~, 접수/달성 = 반짝반짝)
+# ───────────── 효과음 ─────────────
+# 소리 파일 없이 코드로 직접 만든 짧은 WAV 소리를 써요. (클릭 = 뿅~, 접수/달성 = 반짝반짝)
+def _wav(parts, rate=22050) -> bytes:
+    """parts = [(시작초, 길이초, 시작Hz, 끝Hz, 크기), ...] 를 하나의 WAV로 합쳐요."""
+    n = int((max(st_ + d for st_, d, *_ in parts) + 0.05) * rate)
+    buf = [0.0] * n
+    for start, dur, f0, f1, vol in parts:
+        i0, m, ph = int(start * rate), int(dur * rate), 0.0
+        for k in range(m):
+            x = k / m
+            ph += 2 * math.pi * (f0 * (f1 / f0) ** x) / rate
+            env = min(1.0, k / (0.008 * rate)) * (1 - x) ** 2
+            if i0 + k < n:
+                buf[i0 + k] += vol * env * math.sin(ph)
+    pcm = b"".join(struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32000)) for v in buf)
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm)
+    return out.getvalue()
+
+
+@st.cache_resource
+def sounds() -> dict:
+    pops = [
+        _wav([(0, 0.14, 480 * m, 980 * m, 0.55), (0.05, 0.10, 1760 * m, 1760 * m, 0.2)])
+        for m in (1, 1.122, 1.26, 1.335)  # 누를 때마다 음이 살짝 달라져요
+    ]
+    chime = _wav([(0, 0.12, 520, 1040, 0.45)] +
+                 [(0.1 + i * 0.09, 0.3, f, f, 0.35) for i, f in enumerate((1047, 1319, 1568, 2093))])
+    return {"pops": pops, "chime": chime}
+
+
 SOUND_JS = """
 <script>
 (function(){
-  var P = window.parent; if(!P) return;
-  if(P.__songSound) return;
-  var S = P.__songSound = {ctx:null};
-  function ctx(){
-    var AC = P.AudioContext || P.webkitAudioContext; if(!AC) return null;
-    if(!S.ctx) S.ctx = new AC();
-    if(S.ctx.state === "suspended") S.ctx.resume();
-    return S.ctx;
-  }
-  function tone(c, f, t0, dur, vol, type){
-    var o = c.createOscillator(), g = c.createGain();
-    o.type = type || "sine"; o.frequency.setValueAtTime(f, t0);
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.connect(g); g.connect(c.destination); o.start(t0); o.stop(t0 + dur + 0.02);
-  }
-  function glide(c, f0, f1, t0, dur, vol){
-    var o = c.createOscillator(), g = c.createGain();
-    o.type = "sine"; o.frequency.setValueAtTime(f0, t0);
-    o.frequency.exponentialRampToValueAtTime(f1, t0 + dur * 0.7);
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.connect(g); g.connect(c.destination); o.start(t0); o.stop(t0 + dur + 0.02);
-  }
-  // 뿅~ : 통통 튀어 오르는 소리 + 반짝 (누를 때마다 음이 살짝 달라져요)
-  S.pop = function(){ var c = ctx(); if(!c) return; var t = c.currentTime;
-    var m = [1, 1.122, 1.26, 1.335][Math.floor(Math.random() * 4)];
-    glide(c, 480 * m, 980 * m, t, 0.14, 0.3);
-    tone(c, 1760 * m, t + 0.05, 0.1, 0.1, "sine"); };
-  // 반짝반짝 올라가는 소리
-  S.chime = function(){ var c = ctx(); if(!c) return; var t = c.currentTime;
-    glide(c, 520, 1040, t, 0.12, 0.25);
-    [1047, 1319, 1568, 2093].forEach(function(f, i){ tone(c, f, t + 0.1 + i * 0.09, 0.3, 0.18, "sine"); }); };
+  var P = window.parent; if(!P || P.__songSound) return; P.__songSound = true;
+  var pool = __POPS__.map(function(u){ var a = new P.Audio(u); a.preload = "auto"; return a; });
   P.document.addEventListener("click", function(e){
-    if(e.target.closest && e.target.closest("button, a")) S.pop();
+    if(!(e.target.closest && e.target.closest("button, a"))) return;
+    var a = pool[Math.floor(Math.random() * pool.length)];
+    try{ a.currentTime = 0; var r = a.play(); if(r && r.catch) r.catch(function(){}); }catch(err){}
   }, true);
 })();
 </script>
 """
-CHIME_JS = "<script>try{window.parent.__songSound.chime();}catch(e){}</script>"
+
+
+def sound_js() -> str:
+    uris = ["data:audio/wav;base64," + base64.b64encode(w).decode() for w in sounds()["pops"]]
+    return SOUND_JS.replace("__POPS__", json.dumps(uris))
+
+
+def play_chime() -> None:
+    """서버가 소리를 내려보내 자동 재생해요. (예측 접수, 달성 팝업)"""
+    try:
+        st.audio(sounds()["chime"], format="audio/wav", autoplay=True)
+    except TypeError:  # autoplay를 지원하지 않는 옛 버전
+        pass
+
 
 CSS = """
 <style>
@@ -120,7 +140,7 @@ footer, #MainMenu {visibility:hidden;}
   [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(3), [data-testid="stHorizontalBlock"] > [data-testid="column"]:nth-child(3) {display:none;}
 }
 .stLinkButton {margin-top:18px;}
-.stElementContainer:has(iframe[height="0"]) {display:none;}
+.stElementContainer:has(iframe[height="0"]), .stElementContainer:has([data-testid="stAudio"]) {position:absolute; width:1px; height:1px; overflow:hidden; opacity:0; pointer-events:none; margin:0;}
 .stLinkButton a {border-radius:22px; border:3px solid #ff7eb6; background:#fff; box-shadow:0 5px 0 #ffc2dd; padding:14px;}
 .stLinkButton a, .stLinkButton a *, .stLinkButton a:hover, .stLinkButton a:hover * {color:#5a2a44 !important; font-size:20px;}
 </style>
@@ -295,7 +315,7 @@ def side_card(title: str, names, empty: str = "") -> str:
 
 @st.dialog("🎉 순인원 달성!")
 def show_alert(ms: dict) -> None:
-    components.html(CHIME_JS, height=0)
+    play_chime()
     st.subheader(f"순인원 {ms['level']:,}명 달성!")
     winners = json.loads(ms["winners"])
     if winners:
@@ -308,7 +328,7 @@ def show_alert(ms: dict) -> None:
 
 # ───────────── 페이지 ─────────────
 st.markdown(CSS, unsafe_allow_html=True)
-components.html(SOUND_JS, height=0)
+components.html(sound_js(), height=0)
 st.markdown(f'<div class="hero" style="{banner_style()}"></div>', unsafe_allow_html=True)
 
 ph = phase()
@@ -360,7 +380,7 @@ with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로
             msg.success(f"🎉 {pred} 예측이 접수됐어요!")
             saved = True
     if saved:
-        components.html(CHIME_JS, height=0)
+        play_chime()
     st.link_button("💬 송이모지 디스코드 서버 놀러가기", DISCORD_URL, use_container_width=True)
 
 with left:

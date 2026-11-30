@@ -39,11 +39,12 @@ input::placeholder, textarea::placeholder {font-family:'Jua','Apple SD Gothic Ne
 .stApp {background:radial-gradient(#ffe1ef 1.5px, transparent 1.5px) 0 0/28px 28px #fff7fb; color:#5a2a44; overflow-x:hidden;}
 header[data-testid="stHeader"] {background:transparent;}
 footer, #MainMenu {visibility:hidden;}
-.block-container {max-width:1180px; padding-top:0;}
+.block-container {max-width:680px; padding-top:0; padding-left:1rem; padding-right:1rem;}
+[data-testid="stHeaderActionElements"], .stApp h1 a, .stApp h2 a {display:none !important;}
 .hero {width:100vw; margin-left:calc(50% - 50vw); height:clamp(240px,40vw,560px);
   border-radius:0 0 36px 36px; border-bottom:4px solid #fff; box-shadow:0 8px 0 #ffc2dd;
   background-size:cover; background-position:center; background-repeat:no-repeat;}
-.titlecard {position:relative; width:min(92%,620px); margin:-44px auto 22px; text-align:center;
+.titlecard {position:relative; width:100%; margin:-44px auto 22px; text-align:center;
   background:#fff; border:3px solid #ffd3e6; border-radius:24px; box-shadow:0 6px 0 #ffc2dd; padding:14px 12px;}
 .logo {display:inline-block; background:#ff7eb6; color:#fff; padding:6px 18px; border-radius:999px; box-shadow:0 4px 0 #ffc2dd;}
 .titlecard h1 {font-size:44px; font-weight:400; margin:12px 0 4px; color:#5a2a44;}
@@ -269,7 +270,9 @@ if ms and st.session_state.get("seen") != ms["level"]:
         st.balloons()
         show_alert(ms)
 
-left, mid = st.columns([1, 3], gap="large")
+mid = st.container()   # 이벤트 카드
+left = st.container()  # 참여자 목록
+adm = st.container()   # 관리진 전용
 
 with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로 반영돼요
     status = {"open": "🔥 진행 중", "before": "⏳ 시작 전", "after": "🔒 종료"}[ph]
@@ -301,6 +304,13 @@ with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로
             msg.success(f"🎉 {pred} 예측이 접수됐어요!")
     st.link_button("💬 송이모지 디스코드 서버 놀러가기", DISCORD_URL, use_container_width=True)
 
+with left:
+    names = participants()
+    st.markdown(side_card("참여한 애송이분들", names, "아직 참여자가 없어요"), unsafe_allow_html=True)
+    if names:
+        st.caption(f"총 {len(names)}명")
+
+with adm:
     with st.expander("🔒 관리진 전용"):
         pw = admin_password()
         if not pw:
@@ -316,9 +326,3 @@ with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로
                         st.error("비밀번호가 달라요 🥺")
         else:
             admin_panel()
-
-with left:
-    names = participants()
-    st.markdown(side_card("참여한 애송이분들", names, "아직 참여자가 없어요"), unsafe_allow_html=True)
-    if names:
-        st.caption(f"총 {len(names)}명")

@@ -25,6 +25,8 @@ KST = timezone(timedelta(hours=9))
 EVENT_START = date(2026, 11, 23)   # 이벤트 시작일 (임시)
 EVENT_END = date(2026, 11, 30)     # 이벤트 종료일 (임시, 당일 23:59까지)
 DISCORD_URL = "https://discord.com/invite/songemoji"
+BGM_VIDEO_ID = "_xHknbGUzk0"        # 배경음악 유튜브 영상 ID (Duggy - 그 때 그 날들)
+BGM_VOLUME = 35                    # 배경음악 볼륨 (0~100)
 ALERT_WINDOW_DAYS = 3              # 달성 팝업을 보여주는 기간(일)
 # 관리진 비밀번호는 Streamlit 앱 설정의 Secrets에 ADMIN_PASSWORD로 넣는 걸 권장해요.
 # Secrets를 쓰기 어렵다면 아래 따옴표 안에 직접 적어도 돼요. (단, 공개 저장소에 올리면 누구나 볼 수 있어요)
@@ -83,6 +85,48 @@ SOUND_JS = """
 """
 
 
+BGM_HTML = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Jua&display=swap');
+html, body {margin:0; background:transparent;}
+#b {font-family:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif; font-size:17px; color:#5a2a44; background:#fff;
+    border:3px solid #ff7eb6; border-radius:999px; padding:8px 14px; cursor:pointer; width:100%; box-shadow:0 4px 0 #ffc2dd;}
+#b:active {transform:translateY(3px); box-shadow:0 1px 0 #ffc2dd;}
+#yt {position:absolute; left:-9999px; width:1px; height:1px;}
+</style>
+<button id="b" title="Duggy - 그 때 그 날들">🎵 BGM 켜기</button>
+<div id="yt"></div>
+<script>
+var ID = "__ID__", VOL = __VOL__, player = null, ready = false, want = false, on = false;
+var btn = document.getElementById("b");
+function setBtn(){ btn.textContent = on ? "⏸ BGM 끄기" : "🎵 BGM 켜기"; }
+window.onYouTubeIframeAPIReady = function(){
+  player = new YT.Player("yt", {
+    height: "1", width: "1", videoId: ID,
+    playerVars: {loop: 1, playlist: ID, controls: 0, playsinline: 1, rel: 0},
+    events: {
+      onReady: function(){ ready = true; player.setVolume(VOL); if(want) player.playVideo(); },
+      onStateChange: function(e){
+        if(e.data === 0){ player.seekTo(0); player.playVideo(); }   // 끝나면 처음부터 반복
+        else if(e.data === 1 || e.data === 3){ on = true; setBtn(); }
+        else if(e.data === 2){ on = false; setBtn(); }
+      }
+    }
+  });
+};
+btn.addEventListener("click", function(){
+  if(!ready){ want = !want; on = want; setBtn(); return; }
+  if(on){ player.pauseVideo(); } else { player.setVolume(VOL); player.playVideo(); }
+});
+var sc = document.createElement("script"); sc.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(sc);
+</script>
+"""
+
+
+def bgm_html() -> str:
+    return BGM_HTML.replace("__ID__", BGM_VIDEO_ID).replace("__VOL__", str(BGM_VOLUME))
+
+
 def sound_js() -> str:
     uris = ["data:audio/wav;base64," + base64.b64encode(w).decode() for w in sounds()["pops"]]
     return SOUND_JS.replace("__POPS__", json.dumps(uris))
@@ -139,6 +183,7 @@ footer, #MainMenu {visibility:hidden;}
   [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(1), [data-testid="stHorizontalBlock"] > [data-testid="column"]:nth-child(1) {order:2;}
   [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(3), [data-testid="stHorizontalBlock"] > [data-testid="column"]:nth-child(3) {display:none;}
 }
+.stElementContainer:has(iframe[height="56"]) {position:fixed; right:16px; bottom:16px; z-index:1000; width:190px !important;}
 .stLinkButton {margin-top:18px;}
 .stElementContainer:has(iframe[height="0"]), .stElementContainer:has([data-testid="stAudio"]) {position:absolute; width:1px; height:1px; overflow:hidden; opacity:0; pointer-events:none; margin:0;}
 .stLinkButton a {border-radius:22px; border:3px solid #ff7eb6; background:#fff; box-shadow:0 5px 0 #ffc2dd; padding:14px;}
@@ -329,6 +374,7 @@ def show_alert(ms: dict) -> None:
 # ───────────── 페이지 ─────────────
 st.markdown(CSS, unsafe_allow_html=True)
 components.html(sound_js(), height=0)
+components.html(bgm_html(), width=190, height=56)  # 오른쪽 아래에 떠 있는 BGM 버튼
 st.markdown(f'<div class="hero" style="{banner_style()}"></div>', unsafe_allow_html=True)
 
 ph = phase()

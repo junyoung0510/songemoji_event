@@ -460,7 +460,7 @@ with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로
             msg.warning("날짜를 인식하지 못했어요. 예: 12월 25일, 2026.12.25 🥺")
         else:
             add_prediction(nick, pred, ampm)
-            msg.success(f"🎉 {when_label(pred, ampm)} 예측이 접수됐어요!")
+            msg.success(f"🎉 {when_label(pred, ampm)} 예측이 완료됐어요!")
             saved = True
     if saved:
         play_chime()

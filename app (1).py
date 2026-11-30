@@ -29,7 +29,7 @@ DB_PATH = Path(os.environ.get("SONGEMOJI_DB", "data/songemoji.db"))
 
 st.set_page_config(page_title="순인원 예측 이벤트", page_icon="🌸", layout="wide")
 
-# 효과음: 파일 없이 브라우저에서 직접 소리를 만들어요. (버튼 클릭 = 톡, 접수/달성 = 딩동)
+# 효과음: 파일 없이 브라우저에서 직접 소리를 만들어요. (버튼 클릭 = 뿅~, 접수/달성 = 반짝반짝)
 SOUND_JS = """
 <script>
 (function(){
@@ -50,10 +50,24 @@ SOUND_JS = """
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     o.connect(g); g.connect(c.destination); o.start(t0); o.stop(t0 + dur + 0.02);
   }
+  function glide(c, f0, f1, t0, dur, vol){
+    var o = c.createOscillator(), g = c.createGain();
+    o.type = "sine"; o.frequency.setValueAtTime(f0, t0);
+    o.frequency.exponentialRampToValueAtTime(f1, t0 + dur * 0.7);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(c.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+  // 뿅~ : 통통 튀어 오르는 소리 + 반짝 (누를 때마다 음이 살짝 달라져요)
   S.pop = function(){ var c = ctx(); if(!c) return; var t = c.currentTime;
-    tone(c, 660, t, 0.12, 0.25, "triangle"); tone(c, 990, t + 0.05, 0.12, 0.2, "triangle"); };
+    var m = [1, 1.122, 1.26, 1.335][Math.floor(Math.random() * 4)];
+    glide(c, 480 * m, 980 * m, t, 0.14, 0.3);
+    tone(c, 1760 * m, t + 0.05, 0.1, 0.1, "sine"); };
+  // 반짝반짝 올라가는 소리
   S.chime = function(){ var c = ctx(); if(!c) return; var t = c.currentTime;
-    [784, 988, 1319].forEach(function(f, i){ tone(c, f, t + i * 0.11, 0.35, 0.22, "sine"); }); };
+    glide(c, 520, 1040, t, 0.12, 0.25);
+    [1047, 1319, 1568, 2093].forEach(function(f, i){ tone(c, f, t + 0.1 + i * 0.09, 0.3, 0.18, "sine"); }); };
   P.document.addEventListener("click", function(e){
     if(e.target.closest && e.target.closest("button, a")) S.pop();
   }, true);

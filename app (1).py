@@ -26,7 +26,8 @@ EVENT_START = date(2026, 11, 23)   # 이벤트 시작일 (임시)
 EVENT_END = date(2026, 11, 30)     # 이벤트 종료일 (임시, 당일 23:59까지)
 DISCORD_URL = "https://discord.com/invite/songemoji"
 BGM_VIDEO_ID = "_xHknbGUzk0"        # 배경음악 유튜브 영상 ID (Duggy - 그 때 그 날들)
-BGM_VOLUME = 35                    # 배경음악 볼륨 (0~100)
+BGM_VOLUME = 35                    # 배경음악 기본 볼륨 (0~100)
+FX_DEFAULT = 70                    # 효과음 기본 볼륨 (0~100)
 ALERT_WINDOW_DAYS = 3              # 달성 팝업을 보여주는 기간(일)
 # 관리진 비밀번호는 Streamlit 앱 설정의 Secrets에 ADMIN_PASSWORD로 넣는 걸 권장해요.
 # Secrets를 쓰기 어렵다면 아래 따옴표 안에 직접 적어도 돼요. (단, 공개 저장소에 올리면 누구나 볼 수 있어요)
@@ -37,7 +38,7 @@ st.set_page_config(page_title="순인원 예측 이벤트", page_icon="🌸", la
 
 # ───────────── 효과음 ─────────────
 # 소리 파일 없이 코드로 직접 만든 짧은 WAV 소리를 써요. (클릭 = 뿅~, 접수/달성 = 반짝반짝)
-def _wav(parts, rate=22050) -> bytes:
+def _wav(parts, rate=22050, gain=1.0) -> bytes:
     """parts = [(시작초, 길이초, 시작Hz, 끝Hz, 크기), ...] 를 하나의 WAV로 합쳐요."""
     n = int((max(st_ + d for st_, d, *_ in parts) + 0.05) * rate)
     buf = [0.0] * n
@@ -48,7 +49,7 @@ def _wav(parts, rate=22050) -> bytes:
             ph += 2 * math.pi * (f0 * (f1 / f0) ** x) / rate
             env = min(1.0, k / (0.008 * rate)) * (1 - x) ** 2
             if i0 + k < n:
-                buf[i0 + k] += vol * env * math.sin(ph)
+                buf[i0 + k] += gain * vol * env * math.sin(ph)
     pcm = b"".join(struct.pack("<h", int(max(-1.0, min(1.0, v)) * 32000)) for v in buf)
     out = io.BytesIO()
     with wave.open(out, "wb") as w:
@@ -60,13 +61,14 @@ def _wav(parts, rate=22050) -> bytes:
 
 
 @st.cache_resource
-def sounds() -> dict:
+def sounds(fx: int) -> dict:
     pops = [
-        _wav([(0, 0.14, 480 * m, 980 * m, 0.55), (0.05, 0.10, 1760 * m, 1760 * m, 0.2)])
+        _wav([(0, 0.14, 480 * m, 980 * m, 0.55), (0.05, 0.10, 1760 * m, 1760 * m, 0.2)], gain=fx / 100)
         for m in (1, 1.122, 1.26, 1.335)  # 누를 때마다 음이 살짝 달라져요
     ]
     chime = _wav([(0, 0.12, 520, 1040, 0.45)] +
-                 [(0.1 + i * 0.09, 0.3, f, f, 0.35) for i, f in enumerate((1047, 1319, 1568, 2093))])
+                 [(0.1 + i * 0.09, 0.3, f, f, 0.35) for i, f in enumerate((1047, 1319, 1568, 2093))],
+                 gain=fx / 100)
     return {"pops": pops, "chime": chime}
 
 
@@ -92,13 +94,23 @@ html, body {margin:0; background:transparent;}
 #b {font-family:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif; font-size:17px; color:#5a2a44; background:#fff;
     border:3px solid #ff7eb6; border-radius:999px; padding:8px 14px; cursor:pointer; width:100%; box-shadow:0 4px 0 #ffc2dd;}
 #b:active {transform:translateY(3px); box-shadow:0 1px 0 #ffc2dd;}
+.vol {display:flex; align-items:center; gap:6px; margin-top:8px; padding:4px 10px; background:#fff;
+      border:3px solid #ffd3e6; border-radius:999px;}
+.vol span {font-size:15px;}
+#v {flex:1; min-width:0; accent-color:#ff7eb6;}
 #yt {position:absolute; left:-9999px; width:1px; height:1px;}
 </style>
 <button id="b" title="Duggy - 그 때 그 날들">🎵 BGM 켜기</button>
+<div class="vol"><span>🔉</span><input id="v" type="range" min="0" max="100" value="__VOL__" aria-label="배경음악 볼륨"></div>
 <div id="yt"></div>
 <script>
 var ID = "__ID__", VOL = __VOL__, player = null, ready = false, gestured = false, mode = "off";
-var btn = document.getElementById("b");
+var btn = document.getElementById("b"), vol = document.getElementById("v");
+try{ var sv = localStorage.getItem("songBgmVol"); if(sv !== null){ VOL = +sv; vol.value = VOL; } }catch(err){}
+vol.addEventListener("input", function(){      // 배경음악 볼륨: 움직이는 즉시 반영
+  VOL = +vol.value; if(ready){ player.setVolume(VOL); }
+  try{ localStorage.setItem("songBgmVol", VOL); }catch(err){}
+});
 function label(){
   btn.textContent = mode === "muted" ? "🔇 소리 켜기" : (mode === "on" ? "⏸ BGM 끄기" : "🎵 BGM 켜기");
 }
@@ -145,15 +157,22 @@ def bgm_html() -> str:
     return BGM_HTML.replace("__ID__", BGM_VIDEO_ID).replace("__VOL__", str(BGM_VOLUME))
 
 
+def fx_volume() -> int:
+    """아래 '효과음 볼륨' 슬라이더 값 (0~100)"""
+    return int(st.session_state.get("fx", FX_DEFAULT))
+
+
 def sound_js() -> str:
-    uris = ["data:audio/wav;base64," + base64.b64encode(w).decode() for w in sounds()["pops"]]
+    uris = ["data:audio/wav;base64," + base64.b64encode(w).decode() for w in sounds(fx_volume())["pops"]]
     return SOUND_JS.replace("__POPS__", json.dumps(uris))
 
 
 def play_chime() -> None:
     """서버가 소리를 내려보내 자동 재생해요. (예측 접수, 달성 팝업)"""
+    if fx_volume() == 0:
+        return
     try:
-        st.audio(sounds()["chime"], format="audio/wav", autoplay=True)
+        st.audio(sounds(fx_volume())["chime"], format="audio/wav", autoplay=True)
     except TypeError:  # autoplay를 지원하지 않는 옛 버전
         pass
 
@@ -203,7 +222,8 @@ footer, #MainMenu {visibility:hidden;}
 }
 [data-testid="stForm"] [data-testid="stHorizontalBlock"] {flex-wrap:nowrap !important; align-items:center;}
 [data-testid="stForm"] [data-testid="stColumn"], [data-testid="stForm"] [data-testid="column"] {min-width:0 !important;}
-.stElementContainer:has(iframe[height="56"]) {position:fixed; right:16px; bottom:16px; z-index:1000; width:190px !important;}
+.stElementContainer:has(iframe[height="96"]) {position:fixed; right:16px; bottom:16px; z-index:1000; width:190px !important;}
+.stSlider [role="slider"] {background-color:#ff7eb6 !important;}
 .stLinkButton {margin-top:18px;}
 .stElementContainer:has(iframe[height="0"]), .stElementContainer:has([data-testid="stAudio"]) {position:absolute; width:1px; height:1px; overflow:hidden; opacity:0; pointer-events:none; margin:0;}
 .stLinkButton a {border-radius:22px; border:3px solid #ff7eb6; background:#fff; box-shadow:0 5px 0 #ffc2dd; padding:14px;}
@@ -406,7 +426,7 @@ def show_alert(ms: dict) -> None:
 # ───────────── 페이지 ─────────────
 st.markdown(CSS, unsafe_allow_html=True)
 components.html(sound_js(), height=0)
-components.html(bgm_html(), width=190, height=56)  # 오른쪽 아래에 떠 있는 BGM 버튼
+components.html(bgm_html(), width=190, height=96)  # 오른쪽 아래에 떠 있는 BGM 버튼+볼륨
 st.markdown(f'<div class="hero" style="{banner_style()}"></div>', unsafe_allow_html=True)
 
 ph = phase()
@@ -472,7 +492,10 @@ with left:
     if names:
         st.caption(f"총 {len(names)}명")
 
-with mid:  # 관리진 전용 (가운데 칸 맨 아래)
+with mid:  # 소리 설정 + 관리진 전용 (가운데 칸 맨 아래)
+    with st.expander("🔊 효과음 볼륨"):
+        st.slider("효과음 볼륨 (0이면 끄기)", 0, 100, FX_DEFAULT, key="fx")
+        st.caption("배경음악 볼륨은 오른쪽 아래 BGM 버튼 옆 막대로 조절해요.")
     with st.expander("🔒 관리진 전용"):
         pw = admin_password()
         if not pw:

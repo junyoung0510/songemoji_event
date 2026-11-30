@@ -61,10 +61,12 @@ footer, #MainMenu {visibility:hidden;}
 .stApp [data-baseweb="input"] input, .stApp input, .stApp textarea {color:#000 !important; -webkit-text-fill-color:#000 !important; background:#fff !important;}
 .stApp input::placeholder, .stApp textarea::placeholder {color:#9a7a8a !important; -webkit-text-fill-color:#9a7a8a !important;}
 [data-baseweb="input"], [data-baseweb="base-input"] {background:#fff !important;}
-[data-testid="stForm"] {background:#fff; border:3px solid #ffd3e6; border-radius:28px; padding:28px; box-shadow:0 6px 0 #ffc2dd;}
-.stFormSubmitButton button, .stButton button {border-radius:18px; background:#ff7eb6; color:#fff; border:0; font-size:20px; padding:10px; box-shadow:0 5px 0 #e0559a;}
+[data-testid="stForm"] {background:#fff; border:3px solid #ffd3e6; border-radius:32px; padding:36px 30px 32px; box-shadow:0 6px 0 #ffc2dd;}
+.stFormSubmitButton button, .stButton button {border-radius:22px; background:#ff7eb6; color:#fff; border:0; font-size:22px; padding:14px; box-shadow:0 5px 0 #e0559a;}
 .stFormSubmitButton button:disabled {background:#d9a8bf; box-shadow:0 5px 0 #b98aa3;}
-.stLinkButton a {border-radius:22px; border:3px solid #ff7eb6; background:#fff; color:#5a2a44; font-size:20px; padding:12px;}
+.stLinkButton {margin-top:18px;}
+.stLinkButton a {border-radius:22px; border:3px solid #ff7eb6; background:#fff; box-shadow:0 5px 0 #ffc2dd; padding:14px;}
+.stLinkButton a, .stLinkButton a *, .stLinkButton a:hover, .stLinkButton a:hover * {color:#5a2a44 !important; font-size:20px;}
 </style>
 """
 
@@ -271,10 +273,10 @@ left, mid = st.columns([1, 3], gap="large")
 
 with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로 반영돼요
     status = {"open": "🔥 진행 중", "before": "⏳ 시작 전", "after": "🔒 종료"}[ph]
-    st.markdown(f'<div class="evt"><span class="tag">{status}</span><h2>예측 참여하기</h2>'
-                f'<p class="sub">예측하는 날짜를 직접 적어주세요!</p></div>', unsafe_allow_html=True)
     open_now = ph == "open"
     with st.form("predict", clear_on_submit=True):
+        st.markdown(f'<div class="evt"><span class="tag">{status}</span><h2>예측 참여하기</h2>'
+                    f'<p class="sub">예측하는 날짜를 직접 적어주세요!</p></div>', unsafe_allow_html=True)
         field_label("🐣 닉네임")
         nick = st.text_input("닉네임", max_chars=16, placeholder="닉네임을 적어주세요",
                              disabled=not open_now, label_visibility="collapsed")
@@ -282,20 +284,21 @@ with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로
         pred = st.text_input("예측 날짜", max_chars=40, placeholder="예: 12월 25일",
                              disabled=not open_now, label_visibility="collapsed")
         submitted = st.form_submit_button("예측 제출하기 💌", use_container_width=True, disabled=not open_now)
+        msg = st.empty()  # 안내 메시지가 카드 안, 버튼 아래에 나와요
     if not open_now:
-        st.info("아직 이벤트 기간이 아니에요. 시작일에 만나요 💗" if ph == "before"
+        msg.info("아직 이벤트 기간이 아니에요. 시작일에 만나요 💗" if ph == "before"
                 else "이벤트가 종료됐어요. 참여해주셔서 감사합니다 💗")
     if submitted:
         nick, pred = nick.strip(), pred.strip()
         if phase() != "open":  # 제출 시점에 서버에서 한 번 더 확인
-            st.error("이벤트 기간이 아니에요.")
+            msg.error("이벤트 기간이 아니에요.")
         elif not nick or not pred:
-            st.warning("닉네임과 예측 날짜를 적어주세요 🥺")
+            msg.warning("닉네임과 예측 날짜를 적어주세요 🥺")
         elif not parse_date(pred):
-            st.warning("날짜를 인식하지 못했어요. 예: 12월 25일, 2026.12.25 🥺")
+            msg.warning("날짜를 인식하지 못했어요. 예: 12월 25일, 2026.12.25 🥺")
         else:
             add_prediction(nick, pred)
-            st.success(f"🎉 {pred} 예측이 접수됐어요!")
+            msg.success(f"🎉 {pred} 예측이 접수됐어요!")
     st.link_button("💬 송이모지 디스코드 서버 놀러가기", DISCORD_URL, use_container_width=True)
 
     with st.expander("🔒 관리진 전용"):

@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from banner_data import BANNER_B64
 
@@ -27,6 +28,39 @@ ADMIN_PASSWORD_FALLBACK = ""
 DB_PATH = Path(os.environ.get("SONGEMOJI_DB", "data/songemoji.db"))
 
 st.set_page_config(page_title="순인원 예측 이벤트", page_icon="🌸", layout="wide")
+
+# 효과음: 파일 없이 브라우저에서 직접 소리를 만들어요. (버튼 클릭 = 톡, 접수/달성 = 딩동)
+SOUND_JS = """
+<script>
+(function(){
+  var P = window.parent; if(!P) return;
+  if(P.__songSound) return;
+  var S = P.__songSound = {ctx:null};
+  function ctx(){
+    var AC = P.AudioContext || P.webkitAudioContext; if(!AC) return null;
+    if(!S.ctx) S.ctx = new AC();
+    if(S.ctx.state === "suspended") S.ctx.resume();
+    return S.ctx;
+  }
+  function tone(c, f, t0, dur, vol, type){
+    var o = c.createOscillator(), g = c.createGain();
+    o.type = type || "sine"; o.frequency.setValueAtTime(f, t0);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(c.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+  }
+  S.pop = function(){ var c = ctx(); if(!c) return; var t = c.currentTime;
+    tone(c, 660, t, 0.12, 0.25, "triangle"); tone(c, 990, t + 0.05, 0.12, 0.2, "triangle"); };
+  S.chime = function(){ var c = ctx(); if(!c) return; var t = c.currentTime;
+    [784, 988, 1319].forEach(function(f, i){ tone(c, f, t + i * 0.11, 0.35, 0.22, "sine"); }); };
+  P.document.addEventListener("click", function(e){
+    if(e.target.closest && e.target.closest("button, a")) S.pop();
+  }, true);
+})();
+</script>
+"""
+CHIME_JS = "<script>try{window.parent.__songSound.chime();}catch(e){}</script>"
 
 CSS = """
 <style>
@@ -66,6 +100,7 @@ footer, #MainMenu {visibility:hidden;}
 .stFormSubmitButton button, .stButton button {border-radius:22px; background:#ff7eb6; color:#fff; border:0; font-size:22px; padding:14px; box-shadow:0 5px 0 #e0559a;}
 .stFormSubmitButton button:disabled {background:#d9a8bf; box-shadow:0 5px 0 #b98aa3;}
 .stLinkButton {margin-top:18px;}
+.stElementContainer:has(iframe[height="0"]) {display:none;}
 .stLinkButton a {border-radius:22px; border:3px solid #ff7eb6; background:#fff; box-shadow:0 5px 0 #ffc2dd; padding:14px;}
 .stLinkButton a, .stLinkButton a *, .stLinkButton a:hover, .stLinkButton a:hover * {color:#5a2a44 !important; font-size:20px;}
 </style>
@@ -241,6 +276,7 @@ def side_card(title: str, names, empty: str = "") -> str:
 
 @st.dialog("🎉 순인원 달성!")
 def show_alert(ms: dict) -> None:
+    components.html(CHIME_JS, height=0)
     st.subheader(f"순인원 {ms['level']:,}명 달성!")
     winners = json.loads(ms["winners"])
     if winners:
@@ -253,6 +289,7 @@ def show_alert(ms: dict) -> None:
 
 # ───────────── 페이지 ─────────────
 st.markdown(CSS, unsafe_allow_html=True)
+components.html(SOUND_JS, height=0)
 st.markdown(f'<div class="hero" style="{banner_style()}"></div>', unsafe_allow_html=True)
 
 ph = phase()
@@ -291,6 +328,7 @@ with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로
     if not open_now:
         msg.info("아직 이벤트 기간이 아니에요. 시작일에 만나요 💗" if ph == "before"
                 else "이벤트가 종료됐어요. 참여해주셔서 감사합니다 💗")
+    saved = False
     if submitted:
         nick, pred = nick.strip(), pred.strip()
         if phase() != "open":  # 제출 시점에 서버에서 한 번 더 확인
@@ -302,6 +340,9 @@ with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로
         else:
             add_prediction(nick, pred)
             msg.success(f"🎉 {pred} 예측이 접수됐어요!")
+            saved = True
+    if saved:
+        components.html(CHIME_JS, height=0)
     st.link_button("💬 송이모지 디스코드 서버 놀러가기", DISCORD_URL, use_container_width=True)
 
 with left:

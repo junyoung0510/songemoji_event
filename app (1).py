@@ -94,23 +94,17 @@ html, body {margin:0; background:transparent;}
 #b {font-family:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif; font-size:17px; color:#5a2a44; background:#fff;
     border:3px solid #ff7eb6; border-radius:999px; padding:8px 14px; cursor:pointer; width:100%; box-shadow:0 4px 0 #ffc2dd;}
 #b:active {transform:translateY(3px); box-shadow:0 1px 0 #ffc2dd;}
-.vol {display:flex; align-items:center; gap:6px; margin-top:8px; padding:4px 10px; background:#fff;
-      border:3px solid #ffd3e6; border-radius:999px;}
-.vol span {font-size:15px;}
-#v {flex:1; min-width:0; accent-color:#ff7eb6;}
 #yt {position:absolute; left:-9999px; width:1px; height:1px;}
 </style>
 <button id="b" title="Duggy - 그 때 그 날들">🎵 BGM 켜기</button>
-<div class="vol"><span>🔉</span><input id="v" type="range" min="0" max="100" value="__VOL__" aria-label="배경음악 볼륨"></div>
 <div id="yt"></div>
 <script>
 var ID = "__ID__", VOL = __VOL__, player = null, ready = false, gestured = false, mode = "off";
-var btn = document.getElementById("b"), vol = document.getElementById("v");
-try{ var sv = localStorage.getItem("songBgmVol"); if(sv !== null){ VOL = +sv; vol.value = VOL; } }catch(err){}
-vol.addEventListener("input", function(){      // 배경음악 볼륨: 움직이는 즉시 반영
-  VOL = +vol.value; if(ready){ player.setVolume(VOL); }
-  try{ localStorage.setItem("songBgmVol", VOL); }catch(err){}
-});
+var btn = document.getElementById("b");
+// '소리 설정'의 배경음악 막대가 움직이면 바로 반영해요 (노래가 끊기지 않아요)
+function setVol(v){ VOL = +v; if(ready){ player.setVolume(VOL); } }
+try{ new BroadcastChannel("song-bgm").onmessage = function(e){ setVol(e.data); }; }catch(err){}
+window.addEventListener("storage", function(e){ if(e.key === "songBgmVol"){ setVol(e.newValue); } });
 function label(){
   btn.textContent = mode === "muted" ? "🔇 소리 켜기" : (mode === "on" ? "⏸ BGM 끄기" : "🎵 BGM 켜기");
 }
@@ -155,6 +149,12 @@ var sc = document.createElement("script"); sc.src = "https://www.youtube.com/ifr
 
 def bgm_html() -> str:
     return BGM_HTML.replace("__ID__", BGM_VIDEO_ID).replace("__VOL__", str(BGM_VOLUME))
+
+
+def bgm_volume_js(v: int) -> str:
+    """배경음악 볼륨을 노래가 나오는 창에 알려줘요 (노래를 다시 시작하지 않아요)."""
+    return ("<script>try{var v=%d;localStorage.setItem('songBgmVol',v);"
+            "new BroadcastChannel('song-bgm').postMessage(v);}catch(e){}</script>" % int(v))
 
 
 def fx_volume() -> int:
@@ -222,7 +222,7 @@ footer, #MainMenu {visibility:hidden;}
 }
 [data-testid="stForm"] [data-testid="stHorizontalBlock"] {flex-wrap:nowrap !important; align-items:center;}
 [data-testid="stForm"] [data-testid="stColumn"], [data-testid="stForm"] [data-testid="column"] {min-width:0 !important;}
-.stElementContainer:has(iframe[height="96"]) {position:fixed; right:16px; bottom:16px; z-index:1000; width:190px !important;}
+.stElementContainer:has(iframe[height="56"]) {position:fixed; right:16px; bottom:16px; z-index:1000; width:190px !important;}
 .stSlider [role="slider"] {background-color:#ff7eb6 !important;}
 .stLinkButton {margin-top:18px;}
 .stElementContainer:has(iframe[height="0"]), .stElementContainer:has([data-testid="stAudio"]) {position:absolute; width:1px; height:1px; overflow:hidden; opacity:0; pointer-events:none; margin:0;}
@@ -426,7 +426,7 @@ def show_alert(ms: dict) -> None:
 # ───────────── 페이지 ─────────────
 st.markdown(CSS, unsafe_allow_html=True)
 components.html(sound_js(), height=0)
-components.html(bgm_html(), width=190, height=96)  # 오른쪽 아래에 떠 있는 BGM 버튼+볼륨
+components.html(bgm_html(), width=190, height=56)  # 오른쪽 아래에 떠 있는 BGM 버튼
 st.markdown(f'<div class="hero" style="{banner_style()}"></div>', unsafe_allow_html=True)
 
 ph = phase()
@@ -493,9 +493,11 @@ with left:
         st.caption(f"총 {len(names)}명")
 
 with mid:  # 소리 설정 + 관리진 전용 (가운데 칸 맨 아래)
-    with st.expander("🔊 효과음 볼륨"):
-        st.slider("효과음 볼륨 (0이면 끄기)", 0, 100, FX_DEFAULT, key="fx")
-        st.caption("배경음악 볼륨은 오른쪽 아래 BGM 버튼 옆 막대로 조절해요.")
+    with st.expander("🔊 소리 설정", expanded=True):
+        st.slider("🎵 배경음악 볼륨", 0, 100, BGM_VOLUME, key="bgm")
+        st.slider("🔔 효과음 볼륨", 0, 100, FX_DEFAULT, key="fx")
+        st.caption("0으로 내리면 소리가 꺼져요.")
+        components.html(bgm_volume_js(st.session_state["bgm"]), height=0)
     with st.expander("🔒 관리진 전용"):
         pw = admin_password()
         if not pw:

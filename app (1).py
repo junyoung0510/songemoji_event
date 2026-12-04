@@ -90,65 +90,62 @@ SOUND_JS = """
 
 
 BGM_HTML = """
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Jua&display=swap');
-html, body {margin:0; background:transparent;}
-#b {font-family:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif; font-size:17px; color:#5a2a44; background:#fff;
-    border:3px solid #ff7eb6; border-radius:999px; padding:8px 14px; cursor:pointer; width:100%; box-shadow:0 4px 0 #ffc2dd;}
-#b:active {transform:translateY(3px); box-shadow:0 1px 0 #ffc2dd;}
-#yt {position:absolute; left:-9999px; width:1px; height:1px;}
-</style>
-<button id="b" title="Duggy - 그 때 그 날들">🎵 BGM 켜기</button>
+<style>html, body {margin:0; background:transparent;} #yt {position:absolute; left:-9999px; width:1px; height:1px;}</style>
 <div id="yt"></div>
 <script>
-var ID = "__ID__", VOL = __VOL__, player = null, ready = false, gestured = false, mode = "off";
-var btn = document.getElementById("b");
+var ID = "__ID__", VOL = __VOL__, player = null, ready = false, gestured = false, mode = "off", want = true;
 function setVol(v){ VOL = +v; if(ready){ player.setVolume(VOL); } }
-// '소리 설정'의 배경음악 값을 0.3초마다 읽어서 바로 반영해요 (노래는 끊기지 않아요)
-setInterval(function(){
-  try{
-    var el = window.parent.document.querySelector(".songvol");
-    var m = el && /bgm=([0-9]+)/.exec(el.textContent);
-    if(m && +m[1] !== VOL){ setVol(m[1]); }
-  }catch(err){}
-}, 300);
-function label(){
-  btn.textContent = mode === "muted" ? "🔇 소리 켜기" : (mode === "on" ? "⏸ BGM 끄기" : "🎵 BGM 켜기");
+function apply(){            // 켜기/끄기 상태를 노래에 반영
+  if(!ready) return;
+  if(!want){ if(mode !== "off"){ player.pauseVideo(); mode = "off"; } return; }
+  if(mode === "off"){
+    player.setVolume(VOL);
+    if(gestured){ player.unMute(); mode = "on"; } else { player.mute(); mode = "muted"; }   // 입장 직후엔 소리 없이 먼저 재생
+    player.playVideo();
+  }
 }
-function unmute(){   // 소리 켜기 (브라우저는 사용자가 한 번 누른 뒤에만 소리를 허용해요)
-  if(!ready || mode !== "muted") return;
-  player.unMute(); player.setVolume(VOL); player.playVideo(); mode = "on"; label();
+function unmute(){           // 브라우저는 사용자가 한 번 누른 뒤에만 소리를 허용해요
+  if(!ready || !want || mode !== "muted") return;
+  player.unMute(); player.setVolume(VOL); player.playVideo(); mode = "on";
 }
 window.onYouTubeIframeAPIReady = function(){
   player = new YT.Player("yt", {
     height: "1", width: "1", videoId: ID,
     playerVars: {loop: 1, playlist: ID, controls: 0, playsinline: 1, rel: 0},
     events: {
-      onReady: function(){
-        ready = true; player.setVolume(VOL);
-        if(gestured){ player.unMute(); mode = "on"; }
-        else { player.mute(); mode = "muted"; }   // 입장하면 일단 소리 없이 자동 재생
-        label(); player.playVideo();
-      },
-      onStateChange: function(e){
-        if(e.data === 0){ player.seekTo(0); player.playVideo(); }   // 끝나면 처음부터 반복
-      }
+      onReady: function(){ ready = true; apply(); },
+      onStateChange: function(e){ if(e.data === 0){ player.seekTo(0); player.playVideo(); } }   // 끝나면 처음부터 반복
     }
   });
 };
-btn.addEventListener("click", function(){
-  gestured = true;
-  if(!ready) return;
-  if(mode === "muted"){ unmute(); }
-  else if(mode === "on"){ player.pauseVideo(); mode = "off"; label(); }
-  else { player.unMute(); player.setVolume(VOL); player.playVideo(); mode = "on"; label(); }
-});
-// 페이지 아무 곳이나 처음 누르면(또는 키를 누르면) 소리가 켜져요
 function firstGesture(){ gestured = true; unmute(); }
 ["pointerdown", "keydown", "touchstart"].forEach(function(t){
   document.addEventListener(t, firstGesture, true);
   try{ window.parent.document.addEventListener(t, firstGesture, true); }catch(err){}
 });
+function sync(){             // ☰ 메뉴의 '소리 설정' 값(볼륨, 켜기/끄기)을 읽어서 반영
+  try{
+    var el = window.parent.document.querySelector(".songvol"); if(!el) return;
+    var t = el.textContent, b = /bgm=([0-9]+)/.exec(t), p = /play=([01])/.exec(t);
+    if(b && +b[1] !== VOL){ setVol(b[1]); }
+    if(p){ var w = (p[1] === "1"); if(w !== want){ want = w; apply(); } }
+  }catch(err){}
+}
+function placeMenu(){        // ☰ 버튼을 항상 오른쪽 위에 고정
+  try{
+    var bs = window.parent.document.querySelectorAll("button");
+    for(var i = 0; i < bs.length; i++){
+      if(bs[i].textContent.trim() === "☰"){
+        var w = bs[i].closest('[data-testid="stPopover"]') || bs[i].parentElement;
+        var c = w.closest('[data-testid="stElementContainer"], .stElementContainer') || w;
+        var st = c.style;
+        st.position = "fixed"; st.top = "12px"; st.right = "16px"; st.left = "auto"; st.bottom = "auto";
+        st.zIndex = "1001"; st.width = "auto";
+      }
+    }
+  }catch(err){}
+}
+setInterval(function(){ sync(); placeMenu(); }, 300);
 var sc = document.createElement("script"); sc.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(sc);
 </script>
 """
@@ -187,9 +184,11 @@ html, body, .stApp, [data-testid="stDialog"], div[role="dialog"] {font-family:'J
 input::placeholder, textarea::placeholder {font-family:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif !important;}
 .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp strong, .stApp b {font-weight:400 !important;}
 .stApp {background:radial-gradient(#ffe1ef 1.5px, transparent 1.5px) 0 0/28px 28px #fff7fb; color:#5a2a44; overflow-x:hidden;}
-header[data-testid="stHeader"] {background:transparent;}
+header[data-testid="stHeader"] {display:none !important;}
 footer, #MainMenu {visibility:hidden;}
-.block-container {max-width:1180px; padding-top:0; padding-left:1rem; padding-right:1rem;}
+.block-container, [data-testid="stMainBlockContainer"] {max-width:1180px; padding-top:0 !important; padding-bottom:3rem !important; padding-left:1rem; padding-right:1rem;}
+[data-testid="stMain"], [data-testid="stAppViewContainer"] > section {padding-top:0 !important;}
+.stElementContainer:has(style) {position:absolute; width:1px; height:0; overflow:hidden; margin:0;}
 [data-testid="stHeaderActionElements"], .stApp h1 a, .stApp h2 a {display:none !important;}
 .hero {width:100vw; margin-left:calc(50% - 50vw); height:clamp(240px,40vw,560px);
   border-radius:0 0 36px 36px; border-bottom:4px solid #fff; box-shadow:0 8px 0 #ffc2dd;
@@ -223,17 +222,23 @@ footer, #MainMenu {visibility:hidden;}
 }
 [data-testid="stForm"] [data-testid="stHorizontalBlock"] {flex-wrap:nowrap !important; align-items:center;}
 [data-testid="stForm"] [data-testid="stColumn"], [data-testid="stForm"] [data-testid="column"] {min-width:0 !important;}
-.stElementContainer:has(iframe[height="56"]) {position:fixed; right:16px; bottom:16px; z-index:1000; width:190px !important;}
 .stSlider [role="slider"] {background-color:#ff7eb6 !important;}
 [data-testid="stToolbar"], [data-testid="stDeployButton"], [data-testid="stStatusWidget"] {display:none !important;}
-.stElementContainer:has([data-testid="stPopover"]) {position:fixed; top:12px; right:16px; z-index:1001; width:auto !important;}
+[data-testid="stElementContainer"]:has([data-testid="stPopover"]), .stElementContainer:has([data-testid="stPopover"]) {position:fixed !important; top:12px !important; right:16px !important; left:auto !important; bottom:auto !important; z-index:1001; width:auto !important;}
 [data-testid="stPopover"] button {width:52px; height:52px; padding:0; border-radius:50%; background:#fff; border:3px solid #ff7eb6; box-shadow:0 4px 0 #ffc2dd; color:#ff7eb6; font-size:28px; line-height:1;}
 [data-testid="stPopover"] button svg, [data-testid="stPopover"] button [data-testid="stIconMaterial"] {display:none;}
 [data-testid="stPopoverBody"] {width:min(92vw,560px) !important; max-height:80vh; overflow:auto; background:#fff !important; border:3px solid #ffd3e6 !important; border-radius:24px !important;}
 [data-testid="stPopoverBody"] *:not([data-testid="stIconMaterial"]) {font-family:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif !important; color:#5a2a44;}
 [data-testid="stPopoverBody"] label, [data-testid="stPopoverBody"] label * {color:#000 !important;}
-[data-testid="stPopoverBody"] input {color:#000 !important; -webkit-text-fill-color:#000 !important; background:#fff !important;}
+[data-testid="stPopoverBody"] textarea, [data-testid="stPopoverBody"] input {color:#000 !important; -webkit-text-fill-color:#000 !important; background:#fff !important;}
 [data-testid="stPopoverBody"] .stButton button *, [data-testid="stPopoverBody"] .stFormSubmitButton button * {color:#fff !important;}
+.notice {background:#fff; border:3px solid #ffd3e6; border-radius:32px; box-shadow:0 6px 0 #ffc2dd; padding:22px 24px; margin-bottom:18px;}
+.notice h2 {font-size:26px; font-weight:400; margin:0 0 6px; color:#5a2a44;}
+.nitem {background:#fff7fb; border-radius:18px; padding:12px 14px; margin-top:10px;}
+.nhead {display:flex; justify-content:space-between; gap:8px; color:#5a2a44;}
+.nhead span {color:#a0607f; font-size:14px;}
+.nbody {margin-top:6px; color:#5a2a44; word-break:break-word;}
+.nitem.muted {text-align:center; color:#a0607f;}
 .stElementContainer:has(.songvol) {position:absolute; width:1px; height:1px; overflow:hidden; opacity:0; pointer-events:none; margin:0;}
 .stLinkButton {margin-top:18px;}
 .stElementContainer:has(iframe[height="0"]), .stElementContainer:has([data-testid="stAudio"]) {position:absolute; width:1px; height:1px; overflow:hidden; opacity:0; pointer-events:none; margin:0;}
@@ -286,6 +291,8 @@ def connect():
     con.executescript(
         """CREATE TABLE IF NOT EXISTS predictions(
              id INTEGER PRIMARY KEY AUTOINCREMENT, nick TEXT NOT NULL, pred TEXT NOT NULL, created TEXT NOT NULL);
+           CREATE TABLE IF NOT EXISTS notices(
+             id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL, created TEXT NOT NULL);
            CREATE TABLE IF NOT EXISTS milestones(
              level INTEGER PRIMARY KEY, achieved TEXT NOT NULL, winners TEXT NOT NULL, created TEXT NOT NULL);"""
     )
@@ -354,6 +361,23 @@ def apply_count(current: int, achieved: date, ampm: str):
     return levels
 
 
+def list_notices(limit: int = 5):
+    with closing(connect()) as con:
+        return [dict(r) for r in con.execute("SELECT id,title,body,created FROM notices ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+def add_notice(title: str, body: str) -> None:
+    with closing(connect()) as con:
+        con.execute("INSERT INTO notices(title,body,created) VALUES (?,?,?)", (title, body, now_iso()))
+        con.commit()
+
+
+def delete_notice(notice_id: int) -> None:
+    with closing(connect()) as con:
+        con.execute("DELETE FROM notices WHERE id=?", (notice_id,))
+        con.commit()
+
+
 def clear_milestones() -> None:
     with closing(connect()) as con:
         con.execute("DELETE FROM milestones")
@@ -372,6 +396,20 @@ def admin_password() -> str:
 
 
 def admin_panel() -> None:
+    st.markdown("#### 📢 공지 올리기")
+    with st.form("notice_form", clear_on_submit=True):
+        n_title = st.text_input("공지 제목", max_chars=60)
+        n_body = st.text_area("공지 내용", max_chars=1000, height=120)
+        if st.form_submit_button("공지 올리기", use_container_width=True):
+            if n_title.strip() and n_body.strip():
+                add_notice(n_title.strip(), n_body.strip())
+                st.rerun()
+            else:
+                st.warning("제목과 내용을 모두 적어주세요 🥺")
+    for n in list_notices(10):
+        if st.button(f"🗑 삭제 · {n['title']}", key=f"del_{n['id']}"):
+            delete_notice(n["id"])
+            st.rerun()
     st.markdown("#### 📈 순인원 반영 (봇 제외)")
     with st.form("count"):
         cur = st.number_input("현재 순인원", min_value=0, step=1)
@@ -416,6 +454,20 @@ def banner_style() -> str:
     return f"background-image:url(data:image/gif;base64,{BANNER_B64})"
 
 
+def notice_html() -> str:
+    rows = list_notices(5)
+    if rows:
+        items = "".join(
+            f'<div class="nitem"><div class="nhead"><b>{html.escape(r["title"])}</b>'
+            f'<span>{html.escape(r["created"][:10])}</span></div>'
+            f'<div class="nbody">{html.escape(r["body"]).replace(chr(10), "<br>")}</div></div>'
+            for r in rows
+        )
+    else:
+        items = '<div class="nitem muted">아직 올라온 공지가 없어요</div>'
+    return f'<div class="notice"><h2>📢 공지사항</h2>{items}</div>'
+
+
 def side_card(title: str, names, empty: str = "") -> str:
     items = "".join(f"<li>{html.escape(n)}</li>" for n in names) or f"<li>{html.escape(empty)}</li>"
     return f'<div class="side"><h3>{html.escape(title)}</h3>{items and "<ul>" + items + "</ul>"}</div>'
@@ -437,7 +489,7 @@ def show_alert(ms: dict) -> None:
 # ───────────── 페이지 ─────────────
 st.markdown(CSS, unsafe_allow_html=True)
 components.html(sound_js(), height=0)
-components.html(bgm_html(), width=190, height=56)  # 오른쪽 아래에 떠 있는 BGM 버튼
+components.html(bgm_html(), height=0)  # 보이지 않는 배경음악 플레이어 (켜기/끄기는 ☰ 메뉴에서)
 st.markdown(f'<div class="hero" style="{banner_style()}"></div>', unsafe_allow_html=True)
 
 ph = phase()
@@ -460,6 +512,7 @@ left, mid, _spacer = st.columns([1, 2.6, 1])
 
 with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로 반영돼요
     status = {"open": "🔥 진행 중", "before": "⏳ 시작 전", "after": "🔒 종료"}[ph]
+    st.markdown(notice_html(), unsafe_allow_html=True)
     open_now = ph == "open"
     with st.form("predict", clear_on_submit=True):
         st.markdown(f'<div class="evt"><span class="tag">{status}</span><h2>예측 참여하기</h2>'
@@ -505,6 +558,8 @@ with left:
 
 # ───────────── 오른쪽 위 ☰ 메뉴 ─────────────
 def sound_tab() -> None:
+    st.toggle("🎵 배경음악 켜기", value=True, key="bgm_on")
+    st.caption("Duggy - 그 때 그 날들 (반복 재생). 처음엔 소리 없이 시작하고, 화면을 한 번 누르면 소리가 켜져요.")
     st.slider("🎵 배경음악 볼륨", 0, 100, BGM_VOLUME, key="bgm")
     st.slider("🔔 효과음 볼륨", 0, 100, FX_DEFAULT, key="fx",
               on_change=lambda: st.session_state.update(fx_preview=True))
@@ -538,5 +593,5 @@ with st.popover("☰"):
         admin_section()
 
 # 노래가 나오는 창이 읽어 가는 현재 배경음악 볼륨 (화면에는 보이지 않아요)
-st.markdown(f'<div class="songvol" style="display:none">bgm={int(st.session_state.get("bgm", BGM_VOLUME))};fx={fx_volume()}</div>',
+st.markdown(f'<div class="songvol" style="display:none">bgm={int(st.session_state.get("bgm", BGM_VOLUME))};fx={fx_volume()};play={1 if st.session_state.get("bgm_on", True) else 0}</div>',
             unsafe_allow_html=True)

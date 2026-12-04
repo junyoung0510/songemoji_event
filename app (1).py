@@ -75,13 +75,15 @@ def sounds(fx: int) -> dict:
 SOUND_JS = """
 <script>
 (function(){
-  var P = window.parent; if(!P || P.__songSound) return; P.__songSound = true;
+  var P = window.parent; if(!P) return;
+  try{ if(P.__songPop) P.document.removeEventListener("click", P.__songPop, true); }catch(err){}  // 예전 것 제거
   var pool = __POPS__.map(function(u){ var a = new P.Audio(u); a.preload = "auto"; return a; });
-  P.document.addEventListener("click", function(e){
+  P.__songPop = function(e){
     if(!(e.target.closest && e.target.closest("button, a"))) return;
     var a = pool[Math.floor(Math.random() * pool.length)];
     try{ a.currentTime = 0; var r = a.play(); if(r && r.catch) r.catch(function(){}); }catch(err){}
-  }, true);
+  };
+  P.document.addEventListener("click", P.__songPop, true);
 })();
 </script>
 """
@@ -101,10 +103,15 @@ html, body {margin:0; background:transparent;}
 <script>
 var ID = "__ID__", VOL = __VOL__, player = null, ready = false, gestured = false, mode = "off";
 var btn = document.getElementById("b");
-// '소리 설정'의 배경음악 막대가 움직이면 바로 반영해요 (노래가 끊기지 않아요)
 function setVol(v){ VOL = +v; if(ready){ player.setVolume(VOL); } }
-try{ new BroadcastChannel("song-bgm").onmessage = function(e){ setVol(e.data); }; }catch(err){}
-window.addEventListener("storage", function(e){ if(e.key === "songBgmVol"){ setVol(e.newValue); } });
+// '소리 설정'의 배경음악 값을 0.3초마다 읽어서 바로 반영해요 (노래는 끊기지 않아요)
+setInterval(function(){
+  try{
+    var el = window.parent.document.querySelector(".songvol");
+    var m = el && /bgm=([0-9]+)/.exec(el.textContent);
+    if(m && +m[1] !== VOL){ setVol(m[1]); }
+  }catch(err){}
+}, 300);
 function label(){
   btn.textContent = mode === "muted" ? "🔇 소리 켜기" : (mode === "on" ? "⏸ BGM 끄기" : "🎵 BGM 켜기");
 }
@@ -149,12 +156,6 @@ var sc = document.createElement("script"); sc.src = "https://www.youtube.com/ifr
 
 def bgm_html() -> str:
     return BGM_HTML.replace("__ID__", BGM_VIDEO_ID).replace("__VOL__", str(BGM_VOLUME))
-
-
-def bgm_volume_js(v: int) -> str:
-    """배경음악 볼륨을 노래가 나오는 창에 알려줘요 (노래를 다시 시작하지 않아요)."""
-    return ("<script>try{var v=%d;localStorage.setItem('songBgmVol',v);"
-            "new BroadcastChannel('song-bgm').postMessage(v);}catch(e){}</script>" % int(v))
 
 
 def fx_volume() -> int:
@@ -224,6 +225,16 @@ footer, #MainMenu {visibility:hidden;}
 [data-testid="stForm"] [data-testid="stColumn"], [data-testid="stForm"] [data-testid="column"] {min-width:0 !important;}
 .stElementContainer:has(iframe[height="56"]) {position:fixed; right:16px; bottom:16px; z-index:1000; width:190px !important;}
 .stSlider [role="slider"] {background-color:#ff7eb6 !important;}
+[data-testid="stToolbar"], [data-testid="stDeployButton"], [data-testid="stStatusWidget"] {display:none !important;}
+.stElementContainer:has([data-testid="stPopover"]) {position:fixed; top:12px; right:16px; z-index:1001; width:auto !important;}
+[data-testid="stPopover"] button {width:52px; height:52px; padding:0; border-radius:50%; background:#fff; border:3px solid #ff7eb6; box-shadow:0 4px 0 #ffc2dd; color:#ff7eb6; font-size:28px; line-height:1;}
+[data-testid="stPopover"] button svg, [data-testid="stPopover"] button [data-testid="stIconMaterial"] {display:none;}
+[data-testid="stPopoverBody"] {width:min(92vw,560px) !important; max-height:80vh; overflow:auto; background:#fff !important; border:3px solid #ffd3e6 !important; border-radius:24px !important;}
+[data-testid="stPopoverBody"] *:not([data-testid="stIconMaterial"]) {font-family:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif !important; color:#5a2a44;}
+[data-testid="stPopoverBody"] label, [data-testid="stPopoverBody"] label * {color:#000 !important;}
+[data-testid="stPopoverBody"] input {color:#000 !important; -webkit-text-fill-color:#000 !important; background:#fff !important;}
+[data-testid="stPopoverBody"] .stButton button *, [data-testid="stPopoverBody"] .stFormSubmitButton button * {color:#fff !important;}
+.stElementContainer:has(.songvol) {position:absolute; width:1px; height:1px; overflow:hidden; opacity:0; pointer-events:none; margin:0;}
 .stLinkButton {margin-top:18px;}
 .stElementContainer:has(iframe[height="0"]), .stElementContainer:has([data-testid="stAudio"]) {position:absolute; width:1px; height:1px; overflow:hidden; opacity:0; pointer-events:none; margin:0;}
 .stLinkButton a {border-radius:22px; border:3px solid #ff7eb6; background:#fff; box-shadow:0 5px 0 #ffc2dd; padding:14px;}
@@ -492,24 +503,40 @@ with left:
     if names:
         st.caption(f"총 {len(names)}명")
 
-with mid:  # 소리 설정 + 관리진 전용 (가운데 칸 맨 아래)
-    with st.expander("🔊 소리 설정", expanded=True):
-        st.slider("🎵 배경음악 볼륨", 0, 100, BGM_VOLUME, key="bgm")
-        st.slider("🔔 효과음 볼륨", 0, 100, FX_DEFAULT, key="fx")
-        st.caption("0으로 내리면 소리가 꺼져요.")
-        components.html(bgm_volume_js(st.session_state["bgm"]), height=0)
-    with st.expander("🔒 관리진 전용"):
-        pw = admin_password()
-        if not pw:
-            st.warning("관리진 비밀번호가 아직 설정되지 않았어요. 앱 설정의 Secrets에 ADMIN_PASSWORD = \"원하는비밀번호\"를 넣고 앱을 재시작해주세요.")
-        elif not st.session_state.get("admin"):
-            with st.form("login"):
-                typed = st.text_input("비밀번호", type="password")
-                if st.form_submit_button("확인"):
-                    if hmac.compare_digest(typed.encode(), pw.encode()):
-                        st.session_state.admin = True
-                        st.rerun()
-                    else:
-                        st.error("비밀번호가 달라요 🥺")
-        else:
-            admin_panel()
+# ───────────── 오른쪽 위 ☰ 메뉴 ─────────────
+def sound_tab() -> None:
+    st.slider("🎵 배경음악 볼륨", 0, 100, BGM_VOLUME, key="bgm")
+    st.slider("🔔 효과음 볼륨", 0, 100, FX_DEFAULT, key="fx",
+              on_change=lambda: st.session_state.update(fx_preview=True))
+    st.caption("0으로 내리면 소리가 꺼져요. 효과음 막대를 움직이면 그 크기로 한 번 들려줘요.")
+    if st.session_state.pop("fx_preview", False) and fx_volume() > 0:
+        st.audio(sounds(fx_volume())["pops"][1], format="audio/wav", autoplay=True)
+
+
+def admin_section() -> None:
+    pw = admin_password()
+    if not pw:
+        st.warning("관리진 비밀번호가 아직 설정되지 않았어요. 앱 설정의 Secrets에 ADMIN_PASSWORD = \"원하는비밀번호\"를 넣고 앱을 재시작해주세요.")
+    elif not st.session_state.get("admin"):
+        with st.form("login"):
+            typed = st.text_input("비밀번호", type="password")
+            if st.form_submit_button("확인"):
+                if hmac.compare_digest(typed.encode(), pw.encode()):
+                    st.session_state.admin = True
+                    st.rerun()
+                else:
+                    st.error("비밀번호가 달라요 🥺")
+    else:
+        admin_panel()
+
+
+with st.popover("☰"):
+    tab_sound, tab_admin = st.tabs(["🔊 소리 설정", "🔒 관리진 전용"])
+    with tab_sound:
+        sound_tab()
+    with tab_admin:
+        admin_section()
+
+# 노래가 나오는 창이 읽어 가는 현재 배경음악 볼륨 (화면에는 보이지 않아요)
+st.markdown(f'<div class="songvol" style="display:none">bgm={int(st.session_state.get("bgm", BGM_VOLUME))};fx={fx_volume()}</div>',
+            unsafe_allow_html=True)

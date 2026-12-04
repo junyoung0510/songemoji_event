@@ -176,7 +176,7 @@ footer, #MainMenu {visibility:hidden;}
 [data-testid="stMain"], [data-testid="stAppViewContainer"] > section {padding-top:0 !important;}
 .stElementContainer:has(style) {position:absolute; width:1px; height:0; overflow:hidden; margin:0;}
 [data-testid="stHeaderActionElements"], .stApp h1 a, .stApp h2 a {display:none !important;}
-.hero {width:100vw; margin-left:calc(50% - 50vw); height:clamp(240px,40vw,560px);
+.hero {position:relative; width:100vw; margin-left:calc(50% - 50vw); height:clamp(240px,40vw,560px);
   border-radius:0 0 36px 36px; border-bottom:4px solid #fff; box-shadow:0 8px 0 #ffc2dd;
   background-size:cover; background-position:center; background-repeat:no-repeat;}
 .titlecard {position:relative; width:calc((100% - 2rem) * 0.5652); margin:-44px auto 22px; text-align:center;
@@ -218,6 +218,14 @@ footer, #MainMenu {visibility:hidden;}
 .st-key-menupanel label, .st-key-menupanel label * {color:#000 !important;}
 .st-key-menupanel textarea, .st-key-menupanel input {color:#000 !important; -webkit-text-fill-color:#000 !important; background:#fff !important;}
 .st-key-menupanel .stButton button *, .st-key-menupanel .stFormSubmitButton button * {color:#fff !important;}
+.led {position:absolute; top:clamp(14px,3vw,34px); left:50%; transform:translateX(-50%); z-index:2;
+  width:min(560px, calc(100% - 150px)); height:58px; overflow:hidden; box-sizing:border-box;
+  border:4px solid #fff; border-radius:22px; background:#1b0612; box-shadow:0 6px 0 rgba(90,20,60,.35);}
+.led .track {display:inline-block; padding-left:100%; white-space:nowrap; line-height:50px; font-size:27px;
+  color:#ffa6d2; -webkit-text-stroke:0.8px #ffa6d2; text-shadow:0 0 8px #ff4f9f, 0 0 2px #fff; animation:ledscroll 20s linear infinite;}
+.led::after {content:""; position:absolute; inset:0; pointer-events:none;
+  background:radial-gradient(circle at center, rgba(27,6,18,0) 0 52%, rgba(27,6,18,.72) 72%) 0 0/3px 3px;}
+@keyframes ledscroll {from {transform:translateX(0);} to {transform:translateX(-100%);}}
 .notice {background:#fff; border:3px solid #ffd3e6; border-radius:32px; box-shadow:0 6px 0 #ffc2dd; padding:22px 24px; margin-bottom:18px;}
 .notice h2 {font-size:26px; font-weight:400; margin:0 0 6px; color:#5a2a44;}
 .nitem {background:#fff7fb; border-radius:18px; padding:12px 14px; margin-top:10px;}
@@ -454,6 +462,17 @@ def notice_html() -> str:
     return f'<div class="notice"><h2>📢 공지사항</h2>{items}</div>'
 
 
+def led_html() -> str:
+    """사진 위 가운데에 떠서 오른쪽에서 왼쪽으로 흘러가는 LED 공지"""
+    rows = list_notices(5)
+    if rows:
+        text = "   ✦   ".join(f'{r["title"]}: {" ".join(r["body"].split())}' for r in rows)
+    else:
+        text = "순인원 예측 이벤트에 오신 걸 환영해요! 편하게 놀다 가세요"
+    dur = max(12, int(len(text) * 0.28) + 6)  # 글이 길수록 천천히
+    return f'<div class="led"><span class="track" style="animation-duration:{dur}s">{html.escape(text)}</span></div>'
+
+
 def side_card(title: str, names, empty: str = "") -> str:
     items = "".join(f"<li>{html.escape(n)}</li>" for n in names) or f"<li>{html.escape(empty)}</li>"
     return f'<div class="side"><h3>{html.escape(title)}</h3>{items and "<ul>" + items + "</ul>"}</div>'
@@ -476,7 +495,7 @@ def show_alert(ms: dict) -> None:
 st.markdown(CSS, unsafe_allow_html=True)
 components.html(sound_js(), height=0)
 components.html(bgm_html(), height=0)  # 보이지 않는 배경음악 플레이어 (켜기/끄기는 ☰ 메뉴에서)
-st.markdown(f'<div class="hero" style="{banner_style()}"></div>', unsafe_allow_html=True)
+st.markdown(f'<div class="hero" style="{banner_style()}">{led_html()}</div>', unsafe_allow_html=True)
 
 ph = phase()
 period = f"이벤트 기간  {EVENT_START:%Y.%m.%d} ~ {EVENT_END:%Y.%m.%d}"
@@ -498,7 +517,6 @@ left, mid, _spacer = st.columns([1, 2.6, 1])
 
 with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로 반영돼요
     status = {"open": "🔥 진행 중", "before": "⏳ 시작 전", "after": "🔒 종료"}[ph]
-    st.markdown(notice_html(), unsafe_allow_html=True)
     open_now = ph == "open"
     with st.form("predict", clear_on_submit=True):
         st.markdown(f'<div class="evt"><span class="tag">{status}</span><h2>예측 참여하기</h2>'
@@ -592,9 +610,11 @@ st.button("☰", key="hamb", on_click=_toggle_menu)
 if st.session_state.get("menu_open"):
     with st.container(key="menupanel"):  # 오른쪽 위에 떠 있는 메뉴 카드 (.st-key-menupanel)
         st.button("✕ 닫기", key="menu_close", on_click=_toggle_menu)
-        tab_sound, tab_admin = st.tabs(["🔊 소리 설정", "🔒 관리진 전용"])
+        tab_sound, tab_notice, tab_admin = st.tabs(["🔊 소리 설정", "📢 공지", "🔒 관리진 전용"])
         with tab_sound:
             sound_tab()
+        with tab_notice:
+            st.markdown(notice_html(), unsafe_allow_html=True)
         with tab_admin:
             admin_section()
 

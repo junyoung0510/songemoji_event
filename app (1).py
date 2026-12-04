@@ -131,21 +131,7 @@ function sync(){             // ☰ 메뉴의 '소리 설정' 값(볼륨, 켜기
     if(p){ var w = (p[1] === "1"); if(w !== want){ want = w; apply(); } }
   }catch(err){}
 }
-function placeMenu(){        // ☰ 버튼을 항상 오른쪽 위에 고정
-  try{
-    var bs = window.parent.document.querySelectorAll("button");
-    for(var i = 0; i < bs.length; i++){
-      if(bs[i].textContent.trim() === "☰"){
-        var w = bs[i].closest('[data-testid="stPopover"]') || bs[i].parentElement;
-        var c = w.closest('[data-testid="stElementContainer"], .stElementContainer') || w;
-        var st = c.style;
-        st.position = "fixed"; st.top = "12px"; st.right = "16px"; st.left = "auto"; st.bottom = "auto";
-        st.zIndex = "1001"; st.width = "auto";
-      }
-    }
-  }catch(err){}
-}
-setInterval(function(){ sync(); placeMenu(); }, 300);
+setInterval(sync, 300);
 var sc = document.createElement("script"); sc.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(sc);
 </script>
 """
@@ -157,7 +143,7 @@ def bgm_html() -> str:
 
 def fx_volume() -> int:
     """아래 '효과음 볼륨' 슬라이더 값 (0~100)"""
-    return int(st.session_state.get("fx", FX_DEFAULT))
+    return int(st.session_state.get("v_fx", FX_DEFAULT))
 
 
 def sound_js() -> str:
@@ -224,14 +210,14 @@ footer, #MainMenu {visibility:hidden;}
 [data-testid="stForm"] [data-testid="stColumn"], [data-testid="stForm"] [data-testid="column"] {min-width:0 !important;}
 .stSlider [role="slider"] {background-color:#ff7eb6 !important;}
 [data-testid="stToolbar"], [data-testid="stDeployButton"], [data-testid="stStatusWidget"] {display:none !important;}
-[data-testid="stElementContainer"]:has([data-testid="stPopover"]), .stElementContainer:has([data-testid="stPopover"]) {position:fixed !important; top:12px !important; right:16px !important; left:auto !important; bottom:auto !important; z-index:1001; width:auto !important;}
-[data-testid="stPopover"] button {width:52px; height:52px; padding:0; border-radius:50%; background:#fff; border:3px solid #ff7eb6; box-shadow:0 4px 0 #ffc2dd; color:#ff7eb6; font-size:28px; line-height:1;}
-[data-testid="stPopover"] button svg, [data-testid="stPopover"] button [data-testid="stIconMaterial"] {display:none;}
-[data-testid="stPopoverBody"] {width:min(92vw,560px) !important; max-height:80vh; overflow:auto; background:#fff !important; border:3px solid #ffd3e6 !important; border-radius:24px !important;}
-[data-testid="stPopoverBody"] *:not([data-testid="stIconMaterial"]) {font-family:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif !important; color:#5a2a44;}
-[data-testid="stPopoverBody"] label, [data-testid="stPopoverBody"] label * {color:#000 !important;}
-[data-testid="stPopoverBody"] textarea, [data-testid="stPopoverBody"] input {color:#000 !important; -webkit-text-fill-color:#000 !important; background:#fff !important;}
-[data-testid="stPopoverBody"] .stButton button *, [data-testid="stPopoverBody"] .stFormSubmitButton button * {color:#fff !important;}
+.st-key-hamb {position:fixed !important; top:12px !important; right:16px !important; left:auto !important; bottom:auto !important; z-index:1002; width:auto !important;}
+.st-key-hamb button {width:52px; height:52px; padding:0 !important; border-radius:50%; background:#fff !important; border:3px solid #ff7eb6 !important; box-shadow:0 4px 0 #ffc2dd !important;}
+.st-key-hamb button, .st-key-hamb button * {color:#ff7eb6 !important; font-size:28px !important; line-height:1;}
+.st-key-menupanel {position:fixed !important; top:76px; right:14px; left:auto; z-index:1001; width:min(92vw,560px) !important; max-height:78vh; overflow:auto; background:#fff; border:3px solid #ffd3e6; border-radius:24px; box-shadow:0 6px 0 #ffc2dd; padding:16px;}
+.st-key-menupanel *:not([data-testid="stIconMaterial"]) {color:#5a2a44;}
+.st-key-menupanel label, .st-key-menupanel label * {color:#000 !important;}
+.st-key-menupanel textarea, .st-key-menupanel input {color:#000 !important; -webkit-text-fill-color:#000 !important; background:#fff !important;}
+.st-key-menupanel .stButton button *, .st-key-menupanel .stFormSubmitButton button * {color:#fff !important;}
 .notice {background:#fff; border:3px solid #ffd3e6; border-radius:32px; box-shadow:0 6px 0 #ffc2dd; padding:22px 24px; margin-bottom:18px;}
 .notice h2 {font-size:26px; font-weight:400; margin:0 0 6px; color:#5a2a44;}
 .nitem {background:#fff7fb; border-radius:18px; padding:12px 14px; margin-top:10px;}
@@ -557,12 +543,27 @@ with left:
         st.caption(f"총 {len(names)}명")
 
 # ───────────── 오른쪽 위 ☰ 메뉴 ─────────────
+def _toggle_menu() -> None:
+    st.session_state["menu_open"] = not st.session_state.get("menu_open", False)
+
+
+def _keep(key: str, widget_key: str, default):
+    """메뉴를 닫아도 설정값이 사라지지 않게, 값을 따로 보관해서 위젯에 넣어줘요."""
+    if widget_key not in st.session_state:
+        st.session_state[widget_key] = st.session_state.get(key, default)
+
+
 def sound_tab() -> None:
-    st.toggle("🎵 배경음악 켜기", value=True, key="bgm_on")
+    _keep("v_on", "w_on", True)
+    _keep("v_bgm", "w_bgm", BGM_VOLUME)
+    _keep("v_fx", "w_fx", FX_DEFAULT)
+    st.toggle("🎵 배경음악 켜기", key="w_on",
+              on_change=lambda: st.session_state.update(v_on=st.session_state["w_on"]))
     st.caption("Duggy - 그 때 그 날들 (반복 재생). 처음엔 소리 없이 시작하고, 화면을 한 번 누르면 소리가 켜져요.")
-    st.slider("🎵 배경음악 볼륨", 0, 100, BGM_VOLUME, key="bgm")
-    st.slider("🔔 효과음 볼륨", 0, 100, FX_DEFAULT, key="fx",
-              on_change=lambda: st.session_state.update(fx_preview=True))
+    st.slider("🎵 배경음악 볼륨", 0, 100, key="w_bgm",
+              on_change=lambda: st.session_state.update(v_bgm=st.session_state["w_bgm"]))
+    st.slider("🔔 효과음 볼륨", 0, 100, key="w_fx",
+              on_change=lambda: st.session_state.update(v_fx=st.session_state["w_fx"], fx_preview=True))
     st.caption("0으로 내리면 소리가 꺼져요. 효과음 막대를 움직이면 그 크기로 한 번 들려줘요.")
     if st.session_state.pop("fx_preview", False) and fx_volume() > 0:
         st.audio(sounds(fx_volume())["pops"][1], format="audio/wav", autoplay=True)
@@ -585,13 +586,21 @@ def admin_section() -> None:
         admin_panel()
 
 
-with st.popover("☰"):
-    tab_sound, tab_admin = st.tabs(["🔊 소리 설정", "🔒 관리진 전용"])
-    with tab_sound:
-        sound_tab()
-    with tab_admin:
-        admin_section()
+# ☰ 버튼은 CSS로 화면 오른쪽 위에 고정돼요 (.st-key-hamb)
+st.button("☰", key="hamb", on_click=_toggle_menu)
 
-# 노래가 나오는 창이 읽어 가는 현재 배경음악 볼륨 (화면에는 보이지 않아요)
-st.markdown(f'<div class="songvol" style="display:none">bgm={int(st.session_state.get("bgm", BGM_VOLUME))};fx={fx_volume()};play={1 if st.session_state.get("bgm_on", True) else 0}</div>',
-            unsafe_allow_html=True)
+if st.session_state.get("menu_open"):
+    with st.container(key="menupanel"):  # 오른쪽 위에 떠 있는 메뉴 카드 (.st-key-menupanel)
+        st.button("✕ 닫기", key="menu_close", on_click=_toggle_menu)
+        tab_sound, tab_admin = st.tabs(["🔊 소리 설정", "🔒 관리진 전용"])
+        with tab_sound:
+            sound_tab()
+        with tab_admin:
+            admin_section()
+
+# 노래가 나오는 창이 읽어 가는 현재 배경음악 설정 (화면에는 보이지 않아요)
+st.markdown(
+    f'<div class="songvol" style="display:none">bgm={int(st.session_state.get("v_bgm", BGM_VOLUME))};'
+    f'fx={fx_volume()};play={1 if st.session_state.get("v_on", True) else 0}</div>',
+    unsafe_allow_html=True,
+)

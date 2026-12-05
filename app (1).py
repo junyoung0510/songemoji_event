@@ -174,7 +174,6 @@ header[data-testid="stHeader"] {display:none !important;}
 footer, #MainMenu {visibility:hidden;}
 .block-container, [data-testid="stMainBlockContainer"] {max-width:1180px; padding-top:0 !important; padding-bottom:3rem !important; padding-left:1rem; padding-right:1rem;}
 [data-testid="stMain"], [data-testid="stAppViewContainer"] > section {padding-top:0 !important;}
-.stElementContainer:has(style) {position:absolute; width:1px; height:0; overflow:hidden; margin:0;}
 [data-testid="stHeaderActionElements"], .stApp h1 a, .stApp h2 a {display:none !important;}
 .hero {position:relative; width:100vw; margin-left:calc(50% - 50vw); height:clamp(240px,40vw,560px);
   border-radius:0 0 36px 36px; border-bottom:4px solid #fff; box-shadow:0 8px 0 #ffc2dd;
@@ -493,10 +492,9 @@ def show_alert(ms: dict) -> None:
 
 
 # ───────────── 페이지 ─────────────
-st.markdown(CSS, unsafe_allow_html=True)
-components.html(sound_js(), height=0)
-components.html(bgm_html(), height=0)  # 보이지 않는 배경음악 플레이어 (켜기/끄기는 ☰ 메뉴에서)
-st.markdown(f'<div class="hero" style="{banner_style()}">{notice_bar_html()}</div>', unsafe_allow_html=True)
+# 스타일과 맨 위 사진을 한 덩어리로 그려서, 사진 위에 빈 줄이 생기지 않게 해요
+st.markdown(CSS + "\n" + f'<div class="hero" style="{banner_style()}">{notice_bar_html()}</div>',
+            unsafe_allow_html=True)
 
 ph = phase()
 period = f"이벤트 기간  {EVENT_START:%Y.%m.%d} ~ {EVENT_END:%Y.%m.%d}"
@@ -625,3 +623,7 @@ st.markdown(
     f'fx={fx_volume()};play={1 if st.session_state.get("v_on", True) else 0}</div>',
     unsafe_allow_html=True,
 )
+
+# 화면에 보이지 않는 소리 담당 창들 (맨 아래에 둬야 사진 위에 빈 간격이 안 생겨요)
+components.html(sound_js(), height=0)
+components.html(bgm_html(), height=0)  # 배경음악 플레이어 (켜기/끄기는 ☰ 메뉴에서)

@@ -169,7 +169,8 @@ html, body, .stApp, [data-testid="stDialog"], div[role="dialog"] {font-family:'J
 [data-testid="stDialog"] *:not([data-testid="stIconMaterial"]),
 input::placeholder, textarea::placeholder {font-family:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif !important;}
 .stApp h1, .stApp h2, .stApp h3, .stApp h4, .stApp strong, .stApp b {font-weight:400 !important;}
-.stApp {background:radial-gradient(#ffe1ef 1.5px, transparent 1.5px) 0 0/28px 28px #fff7fb; color:#5a2a44; overflow-x:hidden;}
+.stApp {background:#ffffff !important; color:#5a2a44; overflow-x:hidden;}
+[data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stMainBlockContainer"] {background:transparent !important;}
 header[data-testid="stHeader"] {display:none !important;}
 footer, #MainMenu {visibility:hidden;}
 .block-container, [data-testid="stMainBlockContainer"] {max-width:1180px; padding-top:0 !important; padding-bottom:3rem !important; padding-left:1rem; padding-right:1rem;}
@@ -445,7 +446,7 @@ def field_label(text: str) -> None:
 
 @st.cache_resource
 def banner_style() -> str:
-    return f"background-image:url(data:image/gif;base64,{BANNER_B64})"
+    return f"background-image:url(data:image/webp;base64,{BANNER_B64})"
 
 
 def notice_html() -> str:
@@ -555,9 +556,8 @@ with mid:  # 가운데를 먼저 그려야 제출 직후 왼쪽 목록에 바로
 
 with left:
     names = participants()
-    st.markdown(side_card("참여한 애송이분들", names, "아직 참여자가 없어요"), unsafe_allow_html=True)
-    if names:
-        st.caption(f"총 {len(names)}명")
+    title = f"참여한 애송이분들 · {len(names)}명" if names else "참여한 애송이분들"
+    st.markdown(side_card(title, names, "아직 참여자가 없어요"), unsafe_allow_html=True)
 
 # ───────────── 오른쪽 위 ☰ 메뉴 ─────────────
 def _toggle_menu() -> None:
